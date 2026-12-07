@@ -56,3 +56,7 @@ credentials/
 !gradle/wrapper/gradle-wrapper.jar
 *.zip
 __pycache__/
+*.env
+*.mobileprovision
+*.mobileconfig
+*.sops.yaml

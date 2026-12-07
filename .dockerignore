@@ -21,3 +21,8 @@ data
 **/*.db*
 **/*.backup
 **/node_modules
+**/*.env
+**/*.pfx
+**/*.keystore
+**/*.mobileprovision
+**/*.sops.yaml
