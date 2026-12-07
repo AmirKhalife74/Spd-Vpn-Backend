@@ -19,7 +19,7 @@ class PasarGuardAdapterTest {
             put("outbounds", JsonArray(listOf(buildJsonObject {
                 put("protocol", "vless")
                 put("settings", buildJsonObject { put("vnext", JsonArray(listOf(buildJsonObject {
-                    put("address", "vpn.example.test"); put("port", 443)
+                    put("address", "vpn.example.test"); put("port", 38443)
                     put("users", JsonArray(listOf(buildJsonObject { put("id", privateTestValue) })))
                 }))) })
                 put("streamSettings", buildJsonObject { put("network", "tcp") })
@@ -49,6 +49,24 @@ class PasarGuardAdapterTest {
                 }
                 output = when {
                     path.endsWith("/subscription/xray") -> JsonArray(listOf(profile,
+                        buildJsonObject {
+                            profile.forEach { (key, value) -> put(key, value) }
+                            put("remarks", "UDP fixture")
+                            put("outbounds", JsonArray(listOf(buildJsonObject {
+                                profile.getValue("outbounds").jsonArray.single().jsonObject.forEach { (key, value) -> put(key, value) }
+                                put("streamSettings", buildJsonObject { put("network", "kcp") })
+                            })))
+                        },
+                        buildJsonObject {
+                            profile.forEach { (key, value) -> put(key, value) }
+                            put("remarks", "📊46.93 GB ⏳∞ روز اعتبار")
+                            val outbound = profile.getValue("outbounds").jsonArray.single().jsonObject
+                            val settings = outbound.getValue("settings").jsonObject
+                            val peer = settings.getValue("vnext").jsonArray.single().jsonObject
+                            val placeholder = JsonObject(peer + ("address" to JsonPrimitive("127.0.0.1")))
+                            put("outbounds", JsonArray(listOf(JsonObject(outbound +
+                                ("settings" to JsonObject(settings + ("vnext" to JsonArray(listOf(placeholder)))))))))
+                        },
                         JsonObject(profile.toMutableMap().apply { remove("inbounds") }),
                         JsonObject(profile.toMutableMap().apply { put("test", buildJsonObject { put("allowInsecure", true) }) }))).toString()
                     else -> buildJsonObject {
@@ -78,8 +96,14 @@ class PasarGuardAdapterTest {
             val permanent = adapter.byId(42)!!
             assertNull(permanent.expiresAtEpochMillis); assertNull(permanent.quotaBytes)
             val profiles = adapter.profiles(42)
-            assertEquals(1, profiles.size)
-            assertFalse(profiles.single().summary.toString().contains(privateTestValue))
+            assertEquals(2, profiles.size)
+            val summaries = profiles.map { it.summary }
+            assertEquals(PremiumTcpEndpoint("vpn.example.test", 38443),
+                summaries.single { it.transport == "tcp" }.tcpEndpoint)
+            assertNull(summaries.single { it.transport == "kcp" }.tcpEndpoint)
+            val catalog = Json.encodeToString(PremiumCatalogResponse(summaries, 0))
+            assertFalse(catalog.contains(privateTestValue))
+            assertFalse(catalog.contains("subscription_url"))
             assertTrue(seen.contains("PUT /api/user/by-id/42"))
             assertTrue(seen.contains("GET /api/user/42/subscription/xray"))
             assertEquals(1, seen.count { it.endsWith("/api/admin/token") })

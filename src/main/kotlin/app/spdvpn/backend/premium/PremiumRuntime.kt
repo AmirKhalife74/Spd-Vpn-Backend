@@ -6,7 +6,7 @@ import app.spdvpn.backend.applicationJson
 import kotlin.time.Duration.Companion.seconds
 
 class PremiumRuntime private constructor(val config: PremiumConfig, val service: PremiumService,
-    private val pg: PasarGuard, val panel: PanelService) {
+    private val pg: PasarGuard, val panel: PanelService, internal val apks: HostedAndroidApks) {
     fun start(scope: CoroutineScope): Job = scope.launch {
         while (isActive) {
             try { service.synchronizePending() }
@@ -23,10 +23,20 @@ class PremiumRuntime private constructor(val config: PremiumConfig, val service:
             database.initialize(config.defaultQuotaBytes)
             val security = PremiumSecurity(database, config, passwords, clock)
             security.initialize()
-            val panel = PanelService(FilePanelContentStore(config.panelContentPath, applicationJson()),
-                ClientPresenceTracker(150.seconds, clock), clock = clock)
+            val json = applicationJson()
+            val content = FilePanelContentStore(config.panelContentPath, json)
+            val announcements = AnnouncementStore(database, json, clock)
+            announcements.initialize(content.load().announcements)
+            val panel = PanelService(content, announcements, ClientPresenceTracker(150.seconds, clock), clock = clock)
+            val apks = HostedAndroidApks(config.databasePath.resolveSibling("android-apk"), content, database,
+                AndroidApkVerifier(config.androidApkAapt, config.androidApkSigner, config.androidApkSignerSha256), clock)
+            try { apks.cleanInterruptedUploads() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (_: java.io.IOException) {
+                org.slf4j.LoggerFactory.getLogger(PremiumRuntime::class.java).warn("APK orphan cleanup deferred")
+            }
             return PremiumRuntime(config, PremiumService(database, security, pg, passwords, clock,
-                purchaseSettings = panel::premiumPurchaseSettings), pg, panel)
+                purchaseSettings = panel::premiumPurchaseSettings), pg, panel, apks)
         }
     }
 }

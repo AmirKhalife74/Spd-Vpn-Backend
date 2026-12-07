@@ -140,7 +140,7 @@ npm run test:browser
 
 ## Exact files changed
 
-Backend `/Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0`:
+Backend `<backend-checkout>`:
 
 - src/main/kotlin/app/spdvpn/backend/premium/PremiumModels.kt
 - src/main/kotlin/app/spdvpn/backend/premium/PlanCatalogPolicy.kt
@@ -156,7 +156,7 @@ Backend `/Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0`:
 - docs/premium/android-api.md
 - docs/premium/assignable-plans-20261025.md (this report)
 
-Android `/Users/busnet/Documents/SpdVpn`:
+Android `<client-checkout>`:
 
 - androidApp/src/test/java/io/spdvpn/android/account/ProductApiTest.kt
 

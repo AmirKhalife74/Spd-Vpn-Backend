@@ -1,0 +1,13 @@
+# Review the actual production host/upstream first; do not replace a working Caddyfile blindly.
+{$SPD_API_HOST} {
+    encode zstd gzip
+    @internal path /internal /internal/*
+    respond @internal 404
+    reverse_proxy 127.0.0.1:8080 {
+        # Overwrite caller input; only enable PUSH_TRUSTED_PROXY_PEERS after checking TCP peer.
+        header_up X-SPD-Client-IP {remote_host}
+        # Direct-Caddy example: do not pass a caller-selected CF address to the legacy limiter.
+        header_up -CF-Connecting-IP
+    }
+    # No access/body/header debug logging. Do not weaken existing TLS or route protections.
+}

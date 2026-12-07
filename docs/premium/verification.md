@@ -2,10 +2,10 @@
 
 ## محدوده و محل واقعی
 
-- پیاده‌سازی: `/Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0`، همان مخزن مستقل Ktor روی branch `main`.
-- سورس Android در `/Users/busnet/Documents/SpdVpn` فقط برای قراردادهای Account/Premium/Xray خوانده شد.
+- پیاده‌سازی: `<backend-checkout>`، همان مخزن مستقل Ktor روی branch `main`.
+- سورس Android در `<client-checkout>` فقط برای قراردادهای Account/Premium/Xray خوانده شد.
   diff باینری و status قبل/بعد با `cmp` برابر بود؛ dirty worktree قبلی حفظ شد.
-- `/Users/busnet/Downloads/SpdVpn-panel-development` مرجع خواندنی بود. مدل‌های محتوا، store و
+- `<panel-reference-checkout>` مرجع خواندنی بود. مدل‌های محتوا، store و
   presence موجود به‌صورت انتخابی به backend واقعی اضافه شدند؛ احراز هویت env قدیمی وارد نشد.
 - هیچ AGENTS.md در سه پروژه یا والدهای بررسی‌شده یافت نشد. دادهٔ production، env واقعی، SSH،
   Caddy، firewall و کد Android/OpenVPN/SoftEther/Xray تغییر نکردند. commit، push و deployment انجام نشد.

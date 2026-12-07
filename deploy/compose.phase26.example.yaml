@@ -1,0 +1,21 @@
+# OPTIONAL overlay, not applied by default. Operator review/approval required before production use.
+# Preserve existing account, PasarGuard, volume and Origin configuration from compose.yaml.
+services:
+  api:
+    image: "${SPD_BACKEND_IMAGE:?Set the approved immutable backend image reference}"
+    environment:
+      PUSH_ENABLED: "${PUSH_ENABLED:-false}"
+      PUSH_DELIVERY_MODE: "${PUSH_DELIVERY_MODE:-PAUSED}"
+      PUSH_STORAGE_KEY: "${PUSH_STORAGE_KEY:-}"
+      PUSH_DATABASE_PATH: "/app/data/push/operations.sqlite"
+      FIREBASE_PROJECT_ID: "${FIREBASE_PROJECT_ID:-}"
+      GA4_PROPERTY_ID: "${GA4_PROPERTY_ID:-}"
+      GA4_STREAM_ID: "${GA4_STREAM_ID:-}"
+      GA4_TIME_ZONE: "${GA4_TIME_ZONE:-UTC}"
+      PUSH_TRUSTED_PROXY_PEERS: "${PUSH_TRUSTED_PROXY_PEERS:-}"
+      JAVA_TOOL_OPTIONS: "-Xmx384m -XX:MaxDirectMemorySize=96m"
+    # Candidate budget only; size against existing account/sync/catalog load in staging.
+    mem_limit: 768m
+    cpus: "1.0"
+    pids_limit: 256
+    stop_grace_period: 45s

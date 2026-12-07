@@ -66,6 +66,50 @@ class AdminProxyCsrfTest {
         assertEquals(code, data["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
     }
 
+    @Test fun freeXrayApprovalUsesAdminSessionOriginAndCsrf() = testApplication {
+        val runtime = runtime()
+        val source = catalog()
+        val freeXray = app.spdvpn.backend.freexray.FreeXrayRuntime.open(mapOf(
+            "FREE_XRAY_DATABASE_PATH" to Files.createTempDirectory("spd-free-admin").resolve("catalog.sqlite").toString(),
+            "FREE_XRAY_SOURCE_HOSTS" to "feeds.example.org",
+            "FREE_XRAY_CATALOG_KEY" to java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 7 }),
+        ), emptyList(), json)!!
+        application { configureApplication(source, config(), premium = runtime, freeXray = freeXray) }
+        val path = "/admin/api/free-xray/sources"
+        val payload = """{"name":"Fixture","url":"https://feeds.example.org/a?secret=redacted-fixture","permissionEvidence":"Permission fixture"}"""
+        assertEquals(HttpStatusCode.Unauthorized, client.get(path).status)
+        val (cookie, csrf) = client.session()
+        assertError(client.adminRequest(HttpMethod.Post, path, payload, cookie), 403, "CSRF_INVALID")
+        val created = client.adminRequest(HttpMethod.Post, path, payload, cookie, csrf)
+        assertEquals(HttpStatusCode.Created, created.status)
+        val id = json.parseToJsonElement(created.bodyAsText()).jsonObject["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+        val state = "$path/$id/state"
+        assertError(client.adminRequest(HttpMethod.Post, state, """{"state":"APPROVED"}""",
+            cookie, csrf, "https://foreign.example.test"), 403, "ORIGIN_INVALID")
+        assertEquals(HttpStatusCode.OK, client.adminRequest(HttpMethod.Post, state, """{"state":"APPROVED"}""",
+            cookie, csrf).status)
+        val response = client.adminRequest(HttpMethod.Get, path, cookie = cookie).bodyAsText()
+        assertContains(response, "APPROVED")
+        assertFalse(response.contains("redacted-fixture"))
+        val settingsPath = "/admin/api/free-xray/settings"
+        val settingsJson = """{"maxFeedRows":24000,"probeConcurrency":3,"maxLatencyMs":700}"""
+        assertEquals(HttpStatusCode.Unauthorized, client.get(settingsPath).status)
+        assertError(client.adminRequest(HttpMethod.Put, settingsPath, settingsJson, cookie), 403, "CSRF_INVALID")
+        assertError(client.adminRequest(HttpMethod.Put, settingsPath, settingsJson, cookie, csrf,
+            "https://foreign.example.test"), 403, "ORIGIN_INVALID")
+        val saved = client.adminRequest(HttpMethod.Put, settingsPath, settingsJson, cookie, csrf)
+        assertEquals(HttpStatusCode.OK, saved.status)
+        assertEquals("no-store", saved.headers[HttpHeaders.CacheControl])
+        assertError(client.adminRequest(HttpMethod.Put, settingsPath, """{"probeConcurrency":5}""", cookie, csrf),
+            400, "FREE_XRAY_SETTINGS_INVALID")
+        val settings = json.parseToJsonElement(client.adminRequest(HttpMethod.Get, settingsPath, cookie = cookie)
+            .bodyAsText()).jsonObject.getValue("data").jsonObject
+        assertEquals(24000, settings.getValue("maxFeedRows").jsonPrimitive.int)
+        assertEquals(3, settings.getValue("probeConcurrency").jsonPrimitive.int)
+        assertEquals(700, settings.getValue("maxLatencyMs").jsonPrimitive.int)
+        assertEquals(HttpStatusCode.NotFound, client.get("/v2/free/servers/$id/profile").status)
+    }
+
     @Test fun validCsrfPutBehindTlsProxyReachesRoute() = testApplication {
         val runtime = runtime(); val source = catalog()
         application { configureApplication(source, config(), premium = runtime) }

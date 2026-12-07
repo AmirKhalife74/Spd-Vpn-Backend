@@ -19,21 +19,27 @@ class PremiumDatabase(private val path: Path) {
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     init { Class.forName("org.sqlite.JDBC") }
     suspend fun initialize(defaultQuota: Long) = tx { db ->
-        db.createStatement().use { s ->
-            val version = s.executeQuery("PRAGMA user_version").use { r -> r.next(); r.getInt(1) }
-            require(version <= 1) { "Unsupported SPD database schema" }
-            if (version == 0) {
-                val migration = requireNotNull(javaClass.getResourceAsStream("/db/migrations/001_premium.sql"))
-                    .bufferedReader().use { it.readText() }
-                migration.split(';').filter(String::isNotBlank).forEach(s::execute)
-                s.execute("PRAGMA user_version=1")
-                db.exec("INSERT INTO installation(id) VALUES (?)", UUID.randomUUID().toString())
-            }
+        val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
+        require(version <= 4) { "Unsupported SPD database schema" }
+        if (version == 0) {
+            db.migrate("/db/migrations/001_premium.sql", 1)
+            db.exec("INSERT INTO installation(id) VALUES (?)", UUID.randomUUID().toString())
         }
+        if (version < 2) db.migrate("/db/migrations/002_premium_connection_limit.sql", 2)
+        if (version < 3) db.migrate("/db/migrations/003_premium_login_devices.sql", 3)
+        if (version < 4) db.migrate("/db/migrations/004_premium_refresh_replay.sql", 4)
         listOf(Plan("MONTH_1", "یک‌ماهه", "اعتبار از زمان ساخت حساب؛ حجم کل بدون reset خودکار", 30, quotaBytes = defaultQuota),
             Plan("MONTH_3", "سه‌ماهه", "اعتبار از زمان ساخت حساب؛ حجم کل بدون reset خودکار", 90, quotaBytes = defaultQuota),
             Plan("LIFETIME", "بدون انقضای زمانی", "دائمی زمانی؛ سقف حجم مستقل است", lifetime = true, quotaBytes = defaultQuota))
             .forEach { db.exec("INSERT OR IGNORE INTO plans(id,document) VALUES (?,?)", it.id, json.encodeToString(it)) }
+    }
+    private fun Connection.migrate(resource: String, version: Int) {
+        val migration = requireNotNull(PremiumDatabase::class.java.getResourceAsStream(resource))
+            .bufferedReader().use { it.readText() }
+        createStatement().use { statement ->
+            migration.split(';').filter(String::isNotBlank).forEach(statement::execute)
+            statement.execute("PRAGMA user_version=$version")
+        }
     }
     suspend fun <T> tx(block: (Connection) -> T): T = mutex.withLock {
         withContext(Dispatchers.IO) {
@@ -60,7 +66,7 @@ class PremiumDatabase(private val path: Path) {
     fun latestOperation(db: Connection, accountId: String): String? = db.rows(
         "SELECT id FROM operations WHERE account_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1", accountId) { it.getString(1) }.singleOrNull()
     internal fun view(db: Connection, a: Account) = AccountView(a.id, a.username, a.planId, a.createdAt, a.target,
-        a.confirmed?.copy(note = null), a.observedAt, a.syncState, a.lastError, a.pgId, latestOperation(db, a.id))
+        a.confirmed?.copy(note = null), a.observedAt, a.syncState, a.lastError, a.pgId, latestOperation(db, a.id), a.maxConcurrentConnections, a.maxActiveDevices)
     fun audit(db: Connection, actor: String, action: String, now: Long, accountId: String? = null, operationId: String? = null) {
         db.exec("INSERT INTO audit_events(actor,action,account_id,operation_id,at) VALUES (?,?,?,?,?)",
             actor, action, accountId, operationId, now)
@@ -73,7 +79,8 @@ class PremiumDatabase(private val path: Path) {
         SyncTarget(r.nullLong("expires_at"), r.nullLong("quota_bytes"), r.getInt("disabled") == 1),
         r.nullLong("pg_id"), r.getString("pg_username"), r.getString("marker"),
         r.getString("confirmed")?.let { json.decodeFromString<RemoteUser>(it) }, r.nullLong("observed_at"),
-        SyncState.valueOf(r.getString("sync_state")), r.getString("last_error"))
+        SyncState.valueOf(r.getString("sync_state")), r.getString("last_error"),
+        r.nullLong("max_concurrent_connections")?.toInt(), r.nullLong("max_active_devices")?.toInt())
     private fun readOperation(r: ResultSet) = Operation(r.getString("id"), r.getString("account_id"), r.getString("kind"),
         json.decodeFromString<SyncTarget>(r.getString("target")), SyncState.valueOf(r.getString("state")),
         r.getInt("attempts"), r.getLong("created_at"), r.getString("error_code"))
@@ -81,7 +88,8 @@ class PremiumDatabase(private val path: Path) {
 
 internal class Account(val id: String, val username: String, val passwordHash: String, val planId: String,
     val createdAt: Long, val target: SyncTarget, val pgId: Long?, val pgUsername: String, val marker: String,
-    val confirmed: RemoteUser?, val observedAt: Long?, val syncState: SyncState, val lastError: String?) {
+    val confirmed: RemoteUser?, val observedAt: Long?, val syncState: SyncState, val lastError: String?,
+    val maxConcurrentConnections: Int?, val maxActiveDevices: Int?) {
     override fun toString() = "Account(redacted)"
 }
 internal data class Operation(val id: String, val accountId: String, val kind: String, val target: SyncTarget,

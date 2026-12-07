@@ -17,6 +17,10 @@ class PremiumConfig(
     val pasarGuardGroupIds: List<Long> = emptyList(),
     val allowLocalPasarGuardHttp: Boolean = false,
     val defaultQuotaBytes: Long = 107_374_182_400,
+    val enforceLoginDeviceLimits: Boolean = false,
+    val androidApkSignerSha256: String? = null,
+    val androidApkAapt: String = "/opt/android-build-tools/aapt",
+    val androidApkSigner: String = "/opt/android-build-tools/apksigner",
     val panelContentPath: Path = databasePath.resolveSibling("panel-content.json"),
 ) {
     override fun toString() = "PremiumConfig(redacted)"
@@ -59,6 +63,10 @@ class PremiumConfig(
             pasarGuardGroupIds = env["PASARGUARD_GROUP_IDS"].orEmpty().split(',').filter(String::isNotBlank).map { it.trim().toLong() },
             allowLocalPasarGuardHttp = env["PASARGUARD_ALLOW_LOCAL_HTTP"] == "true",
             defaultQuotaBytes = (env["SPD_DEFAULT_QUOTA_BYTES"] ?: "107374182400").toLong(),
+            enforceLoginDeviceLimits = env["SPD_ENFORCE_LOGIN_DEVICE_LIMITS"] == "true",
+            androidApkSignerSha256 = env["SPD_ANDROID_APK_SIGNER_SHA256"],
+            androidApkAapt = env["SPD_ANDROID_APK_AAPT"] ?: "/opt/android-build-tools/aapt",
+            androidApkSigner = env["SPD_ANDROID_APK_APKSIGNER"] ?: "/opt/android-build-tools/apksigner",
             panelContentPath = Path.of(env["PANEL_CONTENT_PATH"] ?: Path.of(env["SPD_DATABASE_PATH"] ?: "data/premium.sqlite").resolveSibling("panel-content.json").toString()),
         )
     }

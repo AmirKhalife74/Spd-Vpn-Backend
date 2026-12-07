@@ -49,4 +49,4 @@ DNS/REALITY preservation, ambiguous names, unnamed profiles and insecure-TLS rej
 a local fake HTTP server under tests only. No runtime/static catalog substitute was introduced.
 
 The full Android evidence and exact native dependency inspection are in
-`/Users/busnet/Documents/SpdVpn/docs/premium/connection-diagnosis-20261022.md`.
+`<client-checkout>/docs/premium/connection-diagnosis-20261022.md`.

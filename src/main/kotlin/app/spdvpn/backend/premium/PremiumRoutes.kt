@@ -1,5 +1,9 @@
 package app.spdvpn.backend.premium
 
+import app.spdvpn.backend.freexray.*
+import app.spdvpn.backend.operations.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.spdvpn.backend.model.ApiResponse
 import app.spdvpn.backend.service.CatalogService
 import app.spdvpn.backend.service.RefreshResult
@@ -18,7 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import app.spdvpn.backend.panel.*
 
-fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: Json) {
+fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: Json, operations:OperationsService? = null, freeXray: FreeXrayRuntime? = null) {
     val service = runtime.service
     val security = service.security
     val config = runtime.config
@@ -39,12 +43,70 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
         response.header(HttpHeaders.SetCookie, "$ADMIN_COOKIE=$value; Path=/admin; Max-Age=$seconds; HttpOnly; SameSite=Strict" +
             if (config.insecureLocalCookies) "" else "; Secure")
     }
+    get(APK_DOWNLOAD_PATH) { call.downloadAndroidApk(runtime.apks, head = false) }
+    head(APK_DOWNLOAD_PATH) { call.downloadAndroidApk(runtime.apks, head = true) }
     get("/admin") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/app.js") { call.respondAsset("app.js", ContentType.Application.JavaScript) }
     get("/admin/styles.css") { call.respondAsset("styles.css", ContentType.Text.CSS) }
     route("/admin/api") {
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
+        get("/free-xray/sources") {
+            call.admin()
+            val counts = operationsIO { freeXray?.catalog?.sources(System.currentTimeMillis()).orEmpty() }
+            call.respond(ApiResponse(data = FreeXraySourceList(freeXray != null, counts)))
+        }
+        if (freeXray != null) {
+            get("/free-xray/settings") {
+                call.admin()
+                call.respond(ApiResponse(data = operationsIO { freeXray.catalog.settings() }))
+            }
+            put("/free-xray/settings") {
+                val actor = call.admin(true).username
+                val settings = call.smallBody<FreeXraySettings>(json)
+                val saved = try {
+                    operationsIO { freeXray.catalog.saveSettings(settings, actor, System.currentTimeMillis()) }
+                } catch (_: IllegalArgumentException) {
+                    throw PremiumProblem(400, "FREE_XRAY_SETTINGS_INVALID", "Invalid Free Xray limits or thresholds")
+                }
+                call.respond(ApiResponse(data = saved))
+            }
+            route("/free-xray/sources") {
+                post {
+                    val actor = call.admin(true).username
+                    val draft = call.smallBody<FreeXraySourceDraft>(json)
+                    val id = try {
+                        freeXray.create(draft, actor)
+                    } catch (_: IllegalArgumentException) {
+                        throw PremiumProblem(400, "FREE_XRAY_SOURCE_INVALID", "Invalid Free Xray source")
+                    } catch (_: java.net.URISyntaxException) {
+                        throw PremiumProblem(400, "FREE_XRAY_SOURCE_INVALID", "Invalid Free Xray source")
+                    }
+                    call.respond(HttpStatusCode.Created, ApiResponse(data = FreeXraySourceCreated(id)))
+                }
+                post("/{id}/state") {
+                    val actor = call.admin(true).username
+                    val id = call.parameters["id"].orEmpty()
+                    val transition = call.smallBody<FreeXraySourceTransition>(json)
+                    val changed = try {
+                        operationsIO { freeXray.catalog.transition(id, transition.state, actor, System.currentTimeMillis()) }
+                    } catch (_: IllegalArgumentException) {
+                        throw PremiumProblem(409, "FREE_XRAY_STATE_INVALID", "Invalid Free Xray source transition")
+                    }
+                    if (!changed) throw PremiumProblem(404, "FREE_XRAY_SOURCE_MISSING", "Free Xray source unavailable")
+                    call.respond(ApiResponse(data = FreeXraySourceUpdated()))
+                }
+            }
+        }
+        get("/notifications") { call.admin();call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).notifications() })) }
+        post("/notifications") { val admin=call.admin(true);val draft=call.smallBody<NotificationDraft>(json);call.respond(HttpStatusCode.Created,ApiResponse(data=operationsIO { requiredOperations(operations).save(null,draft,admin.username) })) }
+        put("/notifications/{id}") { val admin=call.admin(true);val draft=call.smallBody<NotificationDraft>(json);call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).save(call.contentId(),draft,admin.username) })) }
+        post("/notifications/{id}/send") { val admin=call.admin(true);val body=call.smallBody<SendRequest>(json);call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).enqueue(call.contentId(),body,admin.username) })) }
+        get("/push/history") { call.admin();call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).history() })) }
+        get("/push/test-devices") { call.admin();call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).testDevices() })) }
+        post("/push/pair-test-device") { val admin=call.admin(true);call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).pair(admin.username) })) }
+        post("/push/jobs/{id}/retry") { val admin=call.admin(true);val body=call.smallBody<SendRequest>(json);if(!body.confirmBulk) throw OperationException(400,"RETRY_CONFIRMATION_REQUIRED");operationsIO { requiredOperations(operations).retry(call.contentId(),admin.username) };call.respond(ApiResponse(data=Accepted())) }
+        get("/operations") { call.admin();val days=call.request.queryParameters["days"]?.toIntOrNull() ?: 7;call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).dashboard(days) })) }
         post("/login") {
             call.originCheck()
             val session = security.loginAdmin(call.smallBody(json), call.request.origin.remoteHost)
@@ -97,6 +159,34 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
         }
         get("/users/{id}") { call.admin(); call.respond(ApiResponse(data = service.user(call.userId()))) }
         get("/users/{id}/operations") { call.admin(); call.respond(ApiResponse(data = service.operations(call.userId()))) }
+        put("/users/{id}/connection-limit") {
+            val admin = call.admin(true)
+            val document = call.smallBody<JsonObject>(json)
+            if ("maxConcurrentConnections" !in document) bad("سقف اتصال هم‌زمان را مشخص کنید")
+            val request = try { json.decodeFromJsonElement<ChangeConnectionLimitRequest>(document) }
+                catch (_: SerializationException) { bad("سقف اتصال هم‌زمان معتبر نیست") }
+            call.respond(ApiResponse(data = service.changeConnectionLimit(call.userId(), request, admin.username)))
+        }
+        get("/users/{id}/login-devices") {
+            call.admin()
+            call.respond(ApiResponse(data = security.loginDevices(call.userId())))
+        }
+        put("/users/{id}/login-device-limit") {
+            val admin = call.admin(true)
+            val document = call.smallBody<JsonObject>(json)
+            val value = document["maxActiveDevices"] ?: bad("سقف دستگاه را مشخص کنید")
+            val limit = if (value == kotlinx.serialization.json.JsonNull) null else
+                (value as? kotlinx.serialization.json.JsonPrimitive)?.takeUnless { it.isString }?.content?.toIntOrNull()
+                    ?: bad("سقف دستگاه معتبر نیست")
+            call.respond(ApiResponse(data = service.changeLoginDeviceLimit(call.userId(), limit, admin.username)))
+        }
+        delete("/users/{id}/login-devices/{sessionId}") {
+            val admin = call.admin(true)
+            val sessionId = call.parameters["sessionId"]?.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
+                ?: bad("شناسه معتبر نیست")
+            security.revokeLoginDevice(call.userId(), sessionId, admin.username)
+            call.respond(ApiResponse(data = mapOf("revoked" to true)))
+        }
         post("/users/{id}/subscription") {
             val admin = call.admin(true)
             call.respond(HttpStatusCode.Accepted, ApiResponse(data = service.change(call.userId(), call.smallBody(json), call.requestKey(), admin.username)))
@@ -119,14 +209,39 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
             call.respond(ApiResponse(data = service.refreshUser(call.userId(), admin.username)))
         }
         get("/audit") { call.admin(); call.respond(ApiResponse(data = service.audit(call.offset(), call.limit()))) }
+        get("/releases/android-apk") {
+            call.admin()
+            call.respond(ApiResponse(data = runtime.apks.state()))
+        }
+        post("/releases/android-apk") {
+            val actor = call.admin(true).username
+            call.respond(HttpStatusCode.Created, ApiResponse(data = runtime.apks.upload(
+                call.receiveChannel(), call.request.header(HttpHeaders.ContentLength)?.toLongOrNull(), actor,
+                call.request.contentType().withoutParameters() == apkContentType)))
+        }
+        post("/releases/android-apk/publish") {
+            val actor = call.admin(true).username
+            call.respond(ApiResponse(data = runtime.apks.publish(call.smallBody(json), actor)))
+        }
+        put("/releases/android-apk") {
+            val actor = call.admin(true).username
+            call.respond(ApiResponse(data = runtime.apks.settings(call.smallBody(json), actor)))
+        }
         get("/releases") { call.admin(); call.respond(ApiResponse(data = runtime.panel.releases())) }
         post("/releases") { call.admin(true); call.respond(ApiResponse(data = runtime.panel.createRelease(call.smallBody(json)))) }
         put("/releases/{id}") { call.admin(true); call.respond(ApiResponse(data = runtime.panel.updateRelease(call.contentId(), call.smallBody(json)))) }
         delete("/releases/{id}") { call.admin(true); runtime.panel.deleteRelease(call.contentId()); call.respond(ApiResponse(data = mapOf("deleted" to true))) }
-        get("/announcements") { call.admin(); call.respond(ApiResponse(data = runtime.panel.announcements())) }
+        get("/announcements") {
+            call.admin()
+            if ("offset" in call.request.queryParameters || "limit" in call.request.queryParameters) {
+                call.respond(ApiResponse(data = runtime.panel.announcementHistory(call.offset(), call.limit())))
+            } else {
+                call.respond(ApiResponse(data = runtime.panel.announcements()))
+            }
+        }
         post("/announcements") { call.admin(true); call.respond(ApiResponse(data = runtime.panel.createAnnouncement(call.smallBody(json)))) }
         put("/announcements/{id}") { call.admin(true); call.respond(ApiResponse(data = runtime.panel.updateAnnouncement(call.contentId(), call.smallBody(json)))) }
-        delete("/announcements/{id}") { call.admin(true); runtime.panel.deleteAnnouncement(call.contentId()); call.respond(ApiResponse(data = mapOf("deleted" to true))) }
+        delete("/announcements/{id}") { call.admin(true); if(operations==null) runtime.panel.deleteAnnouncement(call.contentId()) else operationsIO { operations.deleteAnnouncement(call.contentId()) }; call.respond(ApiResponse(data = mapOf("deleted" to true))) }
         get("/recommendation") { call.admin(); call.respond(ApiResponse(data = runtime.panel.recommendation())) }
         put("/recommendation") { call.admin(true); call.respond(ApiResponse(data = runtime.panel.updateRecommendation(call.smallBody(json)))) }
         get("/free") { call.admin(); call.respond(ApiResponse(data = catalog.health())) }
@@ -149,7 +264,7 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
 }
 
 /** Public/client APIs share catalog CORS; admin routes keep their own exact Origin + cookie + CSRF checks. */
-fun Route.premiumPublicRoutes(runtime: PremiumRuntime, json: Json) {
+fun Route.premiumPublicRoutes(runtime: PremiumRuntime, json: Json, operations:OperationsService? = null, trustedPushProxyPeers:Set<String> = emptySet()) {
     val service = runtime.service
     val security = service.security
     suspend fun ApplicationCall.owner(): String {
@@ -160,22 +275,44 @@ fun Route.premiumPublicRoutes(runtime: PremiumRuntime, json: Json) {
         call.response.header(HttpHeaders.CacheControl, "no-store")
         call.respond(ApiResponse(data = service.product()))
     }
+    fun ApplicationCall.pushRequestPeer()=pushPeer(request.origin.remoteHost,request.headers["X-SPD-Client-IP"],trustedPushProxyPeers)
     route("/v1/app") {
         get("/bootstrap") {
             val platform = ClientPlatform.entries.firstOrNull { it.name == call.request.queryParameters["platform"] } ?: bad("platform معتبر نیست")
             val version = call.request.queryParameters["versionCode"]?.toIntOrNull()?.takeIf { it > 0 } ?: bad("versionCode معتبر نیست")
             call.response.header(HttpHeaders.CacheControl, "no-store")
-            call.respond(ApiResponse(data = runtime.panel.bootstrap(platform, version)))
+            val context=operations?.bootstrapContext(call.request.headers[HttpHeaders.Authorization],call.request.headers["X-Installation-Id"],call.request.headers["X-Installation-Key"],platform.name) ?: ("FREE" to false)
+            call.respond(ApiResponse(data = runtime.panel.bootstrap(platform, version,
+                context.first,context.second)))
         }
-        post("/presence/heartbeat") { call.respond(ApiResponse(data = runtime.panel.heartbeat(call.smallBody(json)))) }
-        post("/presence/disconnect") { call.respond(ApiResponse(data = runtime.panel.disconnect(call.smallBody(json)))) }
+        post("/presence/heartbeat") { val body=call.smallBody<ClientHeartbeatRequest>(json);val result=runtime.panel.heartbeat(body);try { operationsIO { operations?.recordHeartbeat(body) } } catch(cancel:CancellationException) { throw cancel } catch(_:Exception) { };call.respond(ApiResponse(data=result)) }
+        post("/presence/disconnect") { val body=call.smallBody<ClientDisconnectRequest>(json);val result=runtime.panel.disconnect(body);try { operationsIO { operations?.recordDisconnect(body.sessionId) } } catch(cancel:CancellationException) { throw cancel } catch(_:Exception) { };call.respond(ApiResponse(data=result)) }
+        post("/installations/enroll") {
+            val body=call.smallBody<EnrollmentConsent>(json)
+            if(!body.notificationsAllowed) throw OperationException(400,"NOTIFICATION_CONSENT_REQUIRED")
+            call.response.header(HttpHeaders.CacheControl,"no-store")
+            call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).enroll(call.pushRequestPeer()) }))
+        }
+        post("/installations/rotate") { val body=call.smallBody<InstallationRotation>(json);call.response.header(HttpHeaders.CacheControl,"no-store");call.respond(ApiResponse(data=operationsIO { requiredOperations(operations).rotate(body,call.request.headers["X-Installation-Key"],call.pushRequestPeer()) })) }
+        post("/push-tokens/register") { val body=call.smallBody<RegistrationRequest>(json);operationsIO { requiredOperations(operations).register(body,call.request.headers["X-Installation-Key"],call.request.headers["X-New-Installation-Key"],call.request.headers[HttpHeaders.Authorization],call.pushRequestPeer()) };call.response.header(HttpHeaders.CacheControl,"no-store");call.respond(ApiResponse(data=Accepted())) }
+        post("/push-tokens/delete") { val body=call.smallBody<RegistrationRequest>(json);operationsIO { requiredOperations(operations).revoke(body,call.request.headers["X-Installation-Key"],call.pushRequestPeer()) };call.respond(ApiResponse(data=Accepted())) }
     }
     route("/v1/account") {
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
         post("/login") { call.respond(ApiResponse(data = service.login(call.smallBody(json), call.request.origin.remoteHost))) }
-        post("/refresh") { call.respond(ApiResponse(data = service.refreshSession(call.smallBody<RefreshRequest>(json).refreshToken))) }
+        post("/refresh") {
+            val request = call.smallBody<RefreshRequest>(json)
+            call.respond(ApiResponse(data = service.refreshSession(request.refreshToken, request.installationCredential)))
+        }
+        post("/refresh/recoverable") {
+            val request = call.smallBody<RefreshRequest>(json)
+            val operation = request.refreshOperationId ?: bad("شناسهٔ عملیات تمدید لازم است")
+            val credential = request.installationCredential ?: unauthorized()
+            call.respond(ApiResponse(data = service.refreshSession(request.refreshToken, credential, operation)))
+        }
         post("/logout") {
-            security.logoutUser(call.smallBody<RefreshRequest>(json).refreshToken)
+            val request = call.smallBody<RefreshRequest>(json)
+            security.logoutUser(request.refreshToken, request.installationCredential, request.refreshOperationId)
             call.respond(ApiResponse(data = mapOf("loggedOut" to true)))
         }
         get("/me") {
@@ -231,3 +368,7 @@ private suspend fun ApplicationCall.respondAsset(name: String, type: ContentType
     val bytes = PremiumRuntime::class.java.getResourceAsStream("/admin/$name")?.use { it.readBytes() } ?: missing()
     respondBytes(bytes, type)
 }
+
+@kotlinx.serialization.Serializable private data class EnrollmentConsent(val notificationsAllowed:Boolean=false)
+private fun requiredOperations(operations:OperationsService?) = operations ?: throw OperationException(503,"PUSH_NOT_CONFIGURED")
+private suspend fun <T> operationsIO(block:suspend ()->T):T = withContext(Dispatchers.IO) { block() }

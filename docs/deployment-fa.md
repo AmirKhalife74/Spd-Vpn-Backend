@@ -1,3 +1,5 @@
+> Phase 2.6 deployment preparation: [reviewed rollout and rollback checklist](phase26-rollout.md). Do not execute production changes from the generic guide without the Phase 2.6 approval and compatibility gates.
+
 # انتشار بک‌اند SPD VPN روی VPS
 
 این پروژه برای انتشار به Node.js، نصب Java روی سرور یا تنظیم Gradle نیاز ندارد. تمام build و اجرای برنامه داخل Docker انجام می‌شود.

@@ -60,7 +60,14 @@ data class ManagedAnnouncement(
     val dismissible: Boolean = true,
     val enabled: Boolean = true,
     val createdAtEpochMillis: Long,
+    val version: Int = 1,
+    val publicationId: String? = null,
+    val notificationAudience: String = "ALL",
+    val marketing: Boolean = false,
 )
+
+@Serializable
+data class AnnouncementHistoryItem(val announcement: ManagedAnnouncement, val active: Boolean)
 
 @Serializable
 data class AnnouncementDraft(
@@ -102,6 +109,8 @@ data class PanelContentSnapshot(
     val announcements: List<ManagedAnnouncement> = emptyList(),
     val recommendation: ServerRecommendation? = null,
     val premiumPurchase: PremiumPurchaseSettings = PremiumPurchaseSettings(),
+    val androidApk: HostedApk? = null,
+    val androidApkDraft: HostedApk? = null,
 )
 
 @Serializable

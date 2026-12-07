@@ -1,0 +1,79 @@
+# Disposable local QA only. All credentials/data here are synthetic; never use on the VPS.
+services:
+  api:
+    image: spdvpn/phase27:backend
+    platform: linux/amd64
+    environment:
+      PORT: "8080"
+      SPD_DISPOSABLE_QA: "true"
+      SPD_DATABASE_PATH: /app/data/premium.sqlite
+      PANEL_CONTENT_PATH: /app/data/panel-content.json
+      VPN_GATE_CACHE_PATH: /app/data/vpngate-cache.json
+      HEALTH_SNAPSHOT_PATH: /app/data/server-health.json
+      VPN_GATE_SOURCE_URL: http://127.0.0.1:18080/catalog
+      VPN_GATE_HTML_URL: http://127.0.0.1:18080/html
+      VPN_GATE_REFRESH_INTERVAL_SECONDS: "5"
+      VPN_GATE_FETCH_TIMEOUT_SECONDS: "3"
+      SPD_ADMIN_ORIGIN: http://127.0.0.1:18087
+      SPD_ADMIN_INSECURE_LOCAL: "true"
+      PASARGUARD_BASE_URL: http://127.0.0.1:18080
+      PASARGUARD_ALLOW_LOCAL_HTTP: "true"
+      PASARGUARD_USERNAME: synthetic-qa
+      PASARGUARD_PASSWORD: synthetic-local-only-password
+      PASARGUARD_GROUP_IDS: "1"
+      PUSH_ENABLED: "false"
+      PUSH_DELIVERY_MODE: PAUSED
+      PUSH_DATABASE_PATH: /app/data/push/operations.sqlite
+      PUSH_STORAGE_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      JAVA_TOOL_OPTIONS: -Xmx384m -XX:MaxDirectMemorySize=96m
+    volumes:
+      - qa-data:/app/data
+    networks: [qa-only]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 768m
+    cpus: "1.0"
+    pids_limit: 256
+  fixture:
+    image: spdvpn/phase27:backend
+    platform: linux/amd64
+    entrypoint: [java, -Xmx64m, -cp, /app/app.jar:/qa/qa-tools.jar, spd.qa.QaFixture]
+    environment:
+      SPD_DISPOSABLE_QA: "true"
+    network_mode: service:api
+    depends_on: [api]
+    volumes:
+      - qa-data:/app/data
+      - /tmp/spdvpn-phase27-qa-tools.jar:/qa/qa-tools.jar:ro
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 160m
+    pids_limit: 64
+  ingress:
+    image: spdvpn/phase27:backend
+    platform: linux/amd64
+    entrypoint: [java, -Xmx64m, -cp, /app/app.jar:/qa/qa-tools.jar, spd.qa.QaFixture, proxy-only]
+    environment:
+      SPD_DISPOSABLE_QA: "true"
+      QA_PROXY_TARGET: http://api:8081
+    depends_on: [fixture]
+    ports:
+      - 127.0.0.1:18087:8081
+    networks: [qa-only, qa-ingress]
+    volumes:
+      - /tmp/spdvpn-phase27-qa-tools.jar:/qa/qa-tools.jar:ro
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 160m
+    pids_limit: 64
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8081/health/live]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+networks:
+  qa-ingress: {}
+  qa-only:
+    internal: true
+volumes:
+  qa-data: {}

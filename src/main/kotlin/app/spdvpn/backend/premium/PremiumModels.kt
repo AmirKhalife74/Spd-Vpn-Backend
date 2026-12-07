@@ -21,12 +21,15 @@ import kotlinx.serialization.json.JsonObject
     val lifetime: Boolean = false, val premiumVpnConfigured: Boolean = false,
     val serverTimeEpochMillis: Long, val syncState: SyncState,
     val quotaBytes: Long? = null, val usedBytes: Long? = null)
-@Serializable class CredentialsRequest(val username: String, val password: String)
-@Serializable class RefreshRequest(val refreshToken: String)
+@Serializable class CredentialsRequest(val username: String, val password: String, val installationCredential: String? = null)
+@Serializable class RefreshRequest(val refreshToken: String, val installationCredential: String? = null,
+    val refreshOperationId: String? = null)
 @Serializable class PasswordRequest(val password: String)
 @Serializable class LinkRequest(val pasarGuardUserId: Long, val planId: String, val confirm: Boolean)
 @Serializable class CreateAccountRequest(val username: String, val password: String, val planId: String,
-    val existingPasarGuardUserId: Long? = null, val confirmExistingUser: Boolean = false)
+    val existingPasarGuardUserId: Long? = null, val confirmExistingUser: Boolean = false,
+    val maxConcurrentConnections: Int? = null, val maxActiveDevices: Int? = null)
+@Serializable class ChangeConnectionLimitRequest(val maxConcurrentConnections: Int?)
 @Serializable data class ChangeSubscriptionRequest(val action: String, val planId: String? = null,
     val disabled: Boolean? = null, val confirmLifetimeToTimed: Boolean = false)
 @Serializable class SessionTokens(val accessToken: String, val accessExpiresAtEpochMillis: Long,
@@ -41,14 +44,24 @@ import kotlinx.serialization.json.JsonObject
 @Serializable data class AccountView(val id: String, val username: String, val planId: String,
     val createdAtEpochMillis: Long, val requested: SyncTarget, val confirmed: RemoteUser? = null,
     val lastObservedAtEpochMillis: Long? = null, val syncState: SyncState, val lastErrorCode: String? = null,
-    val pasarGuardUserId: Long? = null, val operationId: String? = null)
+    val pasarGuardUserId: Long? = null, val operationId: String? = null,
+    val maxConcurrentConnections: Int? = null, val maxActiveDevices: Int? = null) {
+    val connectionLimitEnforcementAvailable: Boolean = false
+    val activeConnectionCount: Int? = null
+}
+@Serializable data class LoginDevice(val id: String, val lastActivityAtEpochMillis: Long?, val legacy: Boolean)
+@Serializable data class LoginDevices(val devices: List<LoginDevice>, val enforcementEnabled: Boolean)
 @Serializable data class OperationView(val id: String, val accountId: String, val kind: String,
     val state: SyncState, val attempts: Int, val createdAtEpochMillis: Long, val errorCode: String? = null)
 @Serializable data class AuditEvent(val id: Long, val actor: String, val action: String,
     val accountId: String? = null, val operationId: String? = null, val atEpochMillis: Long)
 @Serializable data class Page<T>(val items: List<T>, val total: Int, val offset: Int, val limit: Int)
 @Serializable data class PremiumServerSummary(val id: String, val countryCode: String,
-    val countryName: String, val displayName: String, val protocol: String, val transport: String)
+    val countryName: String, val displayName: String, val protocol: String, val transport: String,
+    val tcpEndpoint: PremiumTcpEndpoint? = null)
+@Serializable data class PremiumTcpEndpoint(val host: String, val port: Int) {
+    override fun toString() = "PremiumTcpEndpoint(redacted)"
+}
 @Serializable data class PremiumCatalogResponse(val servers: List<PremiumServerSummary>, val serverTimeEpochMillis: Long)
 @Serializable class XrayProfileResponse(val server: PremiumServerSummary, val xrayJson: String,
     val expiresAtEpochMillis: Long? = null)

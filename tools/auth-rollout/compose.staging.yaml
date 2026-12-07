@@ -1,0 +1,54 @@
+# Disposable staging. No inbound publication or outbound routes.
+services:
+  api:
+    image: ${SPD_STAGE_IMAGE:?digest reference required}
+    platform: linux/amd64
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
+    environment:
+      PORT: "8080"
+      SPD_DATABASE_PATH: /app/data/premium.sqlite
+      PUSH_DATABASE_PATH: /app/data/push/operations.sqlite
+      PANEL_CONTENT_PATH: /app/data/panel-content.json
+      VPN_GATE_CACHE_PATH: /app/data/vpngate-cache.json
+      HEALTH_SNAPSHOT_PATH: /app/data/server-health.json
+      VPN_GATE_SOURCE_URL: http://127.0.0.1:18080/catalog
+      VPN_GATE_HTML_URL: http://127.0.0.1:18080/html
+      VPN_GATE_REFRESH_INTERVAL_SECONDS: "300"
+      VPN_GATE_FETCH_TIMEOUT_SECONDS: "30"
+      VPN_GATE_MAX_STALE_SECONDS: "86400"
+      RATE_LIMIT_REQUESTS: "120"
+      RATE_LIMIT_WINDOW_SECONDS: "60"
+      CORS_ALLOWED_HOSTS: "*"
+      SPD_ADMIN_ORIGIN: http://127.0.0.1:8081
+      SPD_ADMIN_INSECURE_LOCAL: "true"
+      SPD_ENFORCE_LOGIN_DEVICE_LIMITS: "false"
+      PASARGUARD_BASE_URL: http://127.0.0.1:18080
+      PASARGUARD_ALLOW_LOCAL_HTTP: "true"
+      PASARGUARD_USERNAME: synthetic-staging
+      PASARGUARD_PASSWORD: synthetic-staging-only
+      PASARGUARD_TIMEOUT_MS: "10000"
+      PASARGUARD_GROUP_IDS: "1"
+      PUSH_ENABLED: "true"
+      PUSH_DELIVERY_MODE: PAUSED
+      PUSH_STORAGE_KEY: ${SPD_STAGE_PUSH_KEY:?local fixture key required}
+      PROBER_SHARED_SECRET: ${SPD_STAGE_PROBER_KEY:?local fixture key required}
+    volumes: [stage-data:/app/data]
+  fixture:
+    image: ${SPD_STAGE_FIXTURE_IMAGE:?digest reference required}
+    platform: linux/amd64
+    pull_policy: never
+    network_mode: service:api
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
+    entrypoint: [java, -Xmx64m, -cp, /app/app.jar:/qa.jar, spd.qa.QaFixture]
+    environment:
+      SPD_DISPOSABLE_QA: "true"
+      QA_DROP_REFRESH_ENABLED: "true"
+    volumes:
+      - stage-data:/app/data
+      - ${SPD_STAGE_HELPER:?fixture jar required}:/qa.jar:ro
+volumes:
+  stage-data: {}

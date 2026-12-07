@@ -13,7 +13,7 @@ class AssignablePlansTest {
         quotaBytes = 10_000_000_000L, published = false, isAssignable = true,
         localizedTitles = mapOf("fa" to "آزمایشی ۱۰ گیگابایت", "en" to "Trial 10 GB"))
 
-    @Test fun `legacy plan documents remain assignable without rewriting schema or existing definitions`() = runBlocking {
+    @Test fun `legacy plan documents remain assignable without rewriting existing definitions`() = runBlocking {
         val legacy = Json.decodeFromString<Plan>("""{"id":"MONTH_1","title":"Legacy","durationDays":30}""")
         assertTrue(legacy.enabled); assertTrue(legacy.published); assertTrue(legacy.isAssignable)
         val f = PremiumFixture(); f.open()
@@ -22,7 +22,7 @@ class AssignablePlansTest {
         f.runtime.close(); f.open()
         assertEquals(private, f.service.plans().single { it.id == private.id })
         assertEquals(3, f.service.product().plans.size)
-        assertEquals(1, f.service.database.tx { it.rows("PRAGMA user_version") { r -> r.getInt(1) }.single() })
+        assertEquals(4, f.service.database.tx { it.rows("PRAGMA user_version") { r -> r.getInt(1) }.single() })
     }
 
     @Test fun `private trial can be assigned and synchronized but never appears in public product`() = runBlocking {

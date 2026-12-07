@@ -5,6 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -31,7 +32,8 @@ class FilePanelContentStore(
     ): PanelContentSnapshot = mutex.withLock {
         val current = cached ?: readFromDisk()
         val updated = transform(current)
-        writeToDisk(updated)
+        val apkChanged = current.androidApk != updated.androidApk || current.androidApkDraft != updated.androidApkDraft
+        writeToDisk(updated, requireAtomic = apkChanged)
         cached = updated
         updated
     }
@@ -41,10 +43,13 @@ class FilePanelContentStore(
         json.decodeFromString<PanelContentSnapshot>(Files.readString(path))
     }
 
-    private suspend fun writeToDisk(snapshot: PanelContentSnapshot) = withContext(Dispatchers.IO) {
+    private suspend fun writeToDisk(snapshot: PanelContentSnapshot, requireAtomic: Boolean) = withContext(Dispatchers.IO) {
         path.parent?.let(Files::createDirectories)
         val temporary = path.resolveSibling("${path.fileName}.tmp")
-        Files.writeString(temporary, json.encodeToString(snapshot))
+        FileOutputStream(temporary.toFile()).use { output ->
+            output.write(json.encodeToString(snapshot).toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
 
         try {
             Files.move(
@@ -53,7 +58,11 @@ class FilePanelContentStore(
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING,
             )
-        } catch (_: AtomicMoveNotSupportedException) {
+        } catch (error: AtomicMoveNotSupportedException) {
+            if (requireAtomic) {
+                Files.deleteIfExists(temporary)
+                throw error
+            }
             Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
         }
         Unit

@@ -1,0 +1,14 @@
+# Apply only after cert provenance, Linux inspector and backup/restore validation.
+# Load and validate the APK-aware candidate and rollback before cutover.
+services:
+  api:
+    image: ${SPD_APK_BACKEND_IMAGE:?verified candidate or rollback image required}
+    environment:
+      SPD_ANDROID_APK_SIGNER_SHA256: ${SPD_ANDROID_APK_SIGNER_SHA256:?verified official public certificate fingerprint required}
+      SPD_ANDROID_APK_AAPT: /opt/android-build-tools/aapt
+      SPD_ANDROID_APK_APKSIGNER: /opt/android-build-tools/apksigner
+    volumes:
+      - type: bind
+        source: ${SPD_APK_ANDROID_BUILD_TOOLS:?verified Linux Android SDK Build Tools directory required}
+        target: /opt/android-build-tools
+        read_only: true

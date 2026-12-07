@@ -1,0 +1,8 @@
+# Append to the EXISTING SIX production Compose inputs; never substitute the repository base stack.
+services:
+  api:
+    image: "${SPD_BACKEND_IMAGE:?Set the reviewed immutable Phase 2.7 image reference}"
+    environment:
+      PUSH_ENABLED: "false"
+      PUSH_DELIVERY_MODE: PAUSED
+# No Firebase credentials, account/PasarGuard settings, mounts or resource limits are replaced here.

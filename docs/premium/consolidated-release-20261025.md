@@ -148,7 +148,7 @@ and admin JS; no unexpected vendor/dependency/resource change was found.
 ## Tests executed for this preparation
 
 ```sh
-JAVA_HOME=/Users/busnet/Library/Java/JavaVirtualMachines/jbr-17.0.14/Contents/Home \
+JAVA_HOME=$(/usr/libexec/java_home -v 17) \
   ./gradlew :test :prober:test build buildFatJar --rerun-tasks --no-daemon --console=plain
 npm run check
 npm test

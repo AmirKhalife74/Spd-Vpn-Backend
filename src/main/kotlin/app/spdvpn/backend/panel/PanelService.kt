@@ -6,17 +6,18 @@ import java.net.URI
 import java.util.Locale
 import java.util.UUID
 
-class PanelService(
+class PanelService internal constructor(
     private val store: PanelContentStore,
+    private val announcementStore: AnnouncementStore,
     private val presenceTracker: ClientPresenceTracker,
     private val heartbeatIntervalSeconds: Int = 60,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    suspend fun bootstrap(platform: ClientPlatform, currentVersionCode: Int): AppBootstrapData {
+    suspend fun bootstrap(platform: ClientPlatform, currentVersionCode: Int, notificationAudience: String = "FREE", marketingAllowed: Boolean = false): AppBootstrapData {
         if (currentVersionCode <= 0) throw ApiBadRequestException("versionCode must be greater than zero")
         val now = clock()
         val content = store.load()
-        val latest = content.releases
+        val latest = (listOfNotNull(content.androidApk?.release()) + content.releases)
             .asSequence()
             .filter { it.enabled && it.platform == platform }
             .maxByOrNull(ManagedRelease::versionCode)
@@ -33,22 +34,19 @@ class PanelService(
                     publishedAtEpochMillis = it.publishedAtEpochMillis,
                 )
             }
-        val announcements = content.announcements
-            .filter { announcement ->
-                announcement.enabled &&
-                    announcement.startsAtEpochMillis <= now &&
-                    (announcement.endsAtEpochMillis == null || announcement.endsAtEpochMillis > now) &&
-                    (announcement.platforms.isEmpty() || platform in announcement.platforms) &&
-                    (announcement.minimumVersionCode == null || currentVersionCode >= announcement.minimumVersionCode) &&
-                    (announcement.maximumVersionCode == null || currentVersionCode <= announcement.maximumVersionCode)
-            }
-            .sortedByDescending(ManagedAnnouncement::createdAtEpochMillis)
+        val active = announcementStore.active(now)?.takeIf { announcement ->
+            (announcement.notificationAudience == "ALL" || announcement.notificationAudience == notificationAudience) &&
+                (!announcement.marketing || marketingAllowed) &&
+                (announcement.platforms.isEmpty() || platform in announcement.platforms) &&
+                (announcement.minimumVersionCode == null || currentVersionCode >= announcement.minimumVersionCode) &&
+                (announcement.maximumVersionCode == null || currentVersionCode <= announcement.maximumVersionCode)
+        }
 
         return AppBootstrapData(
             serverTimeEpochMillis = now,
             heartbeatIntervalSeconds = heartbeatIntervalSeconds,
             update = update,
-            announcements = announcements,
+            announcements = listOfNotNull(active),
             recommendation = content.recommendation?.takeIf(ServerRecommendation::enabled),
         )
     }
@@ -71,10 +69,29 @@ class PanelService(
         return AdminDashboardData(
             presence = presenceTracker.dashboard(),
             enabledReleaseCount = content.releases.count(ManagedRelease::enabled),
-            activeAnnouncementCount = content.announcements.count {
-                it.enabled && it.startsAtEpochMillis <= now && (it.endsAtEpochMillis == null || it.endsAtEpochMillis > now)
-            },
+            activeAnnouncementCount = if (announcementStore.active(now) == null) 0 else 1,
             recommendationEnabled = content.recommendation?.enabled == true,
+        )
+    }
+
+    /** The existing push outbox uses the same entity ID for polling and push taps. */
+    internal suspend fun publishNotification(
+        id: String,
+        title: String,
+        message: String,
+        publicationId: String,
+        version: Int,
+        audience: String,
+        marketing: Boolean,
+        platforms: List<ClientPlatform>,
+        pushOrder: PushPublicationOrder,
+    ) {
+        val now = clock()
+        announcementStore.publishNotification(
+            ManagedAnnouncement(id, title, message, AnnouncementSeverity.INFO, platforms = platforms,
+                startsAtEpochMillis = now, createdAtEpochMillis = now, version = version,
+                publicationId = publicationId, notificationAudience = audience, marketing = marketing),
+            pushOrder,
         )
     }
 
@@ -118,45 +135,31 @@ class PanelService(
         }
     }
 
-    suspend fun announcements(): List<ManagedAnnouncement> = store.load().announcements
-        .sortedByDescending(ManagedAnnouncement::createdAtEpochMillis)
+    internal suspend fun announcementForDelivery(id: String): ManagedAnnouncement? = announcementStore.findForDelivery(id)
+
+    suspend fun announcements(): List<ManagedAnnouncement> = announcementStore.all()
+
+    suspend fun announcementHistory(offset: Int, limit: Int) = announcementStore.history(offset, limit)
 
     suspend fun createAnnouncement(draft: AnnouncementDraft): ManagedAnnouncement {
         validateAnnouncement(draft)
         val now = clock()
-        val announcement = draft.toManaged(
-            id = UUID.randomUUID().toString(),
-            startsAt = draft.startsAtEpochMillis ?: now,
-            createdAt = now,
-        )
-        store.update { it.copy(announcements = it.announcements + announcement) }
-        return announcement
+        return announcementStore.create(draft.toManaged(UUID.randomUUID().toString(), draft.startsAtEpochMillis ?: now, now))
     }
 
-    suspend fun updateAnnouncement(id: String, draft: AnnouncementDraft): ManagedAnnouncement {
-        validateAnnouncement(draft)
-        var updated: ManagedAnnouncement? = null
-        store.update { snapshot ->
-            val existing = snapshot.announcements.firstOrNull { it.id == id }
-                ?: throw ApiNotFoundException("Announcement was not found")
-            updated = draft.toManaged(
-                id = existing.id,
-                startsAt = draft.startsAtEpochMillis ?: existing.startsAtEpochMillis,
-                createdAt = existing.createdAtEpochMillis,
+    suspend fun updateAnnouncement(id: String, draft: AnnouncementDraft): ManagedAnnouncement =
+        announcementStore.update(id) { existing ->
+            val startsAt = draft.startsAtEpochMillis ?: existing.startsAtEpochMillis
+            validateAnnouncement(draft.copy(startsAtEpochMillis = startsAt))
+            draft.toManaged(id, startsAt, existing.createdAtEpochMillis).copy(
+                version = existing.version + 1,
+                publicationId = existing.publicationId,
+                notificationAudience = existing.notificationAudience,
+                marketing = existing.marketing,
             )
-            snapshot.copy(announcements = snapshot.announcements.map { if (it.id == id) updated!! else it })
         }
-        return updated!!
-    }
 
-    suspend fun deleteAnnouncement(id: String) {
-        store.update { snapshot ->
-            if (snapshot.announcements.none { it.id == id }) {
-                throw ApiNotFoundException("Announcement was not found")
-            }
-            snapshot.copy(announcements = snapshot.announcements.filterNot { it.id == id })
-        }
-    }
+    suspend fun deleteAnnouncement(id: String) = announcementStore.delete(id)
 
     suspend fun recommendation(): ServerRecommendation? = store.load().recommendation
 
@@ -201,6 +204,9 @@ class PanelService(
             throw ApiBadRequestException("sha256 must contain exactly 64 hexadecimal characters")
         }
         val uri = runCatching { URI(draft.downloadUrl) }.getOrNull()
+        if (uri?.host.equals("api.spdapp.shop", ignoreCase = true) && uri?.normalize()?.path == APK_DOWNLOAD_PATH) {
+            throw ApiBadRequestException("Use the verified APK publication workflow for the permanent download URL")
+        }
         if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
             throw ApiBadRequestException("downloadUrl must be an absolute HTTPS URL")
         }

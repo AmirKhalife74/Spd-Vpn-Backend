@@ -1,0 +1,6 @@
+# Apply only to the uniquely named disposable local project.
+services:
+  api:
+    environment:
+      PUSH_ENABLED: "true"
+      PUSH_DELIVERY_MODE: TEST_ONLY

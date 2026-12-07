@@ -1,7 +1,7 @@
 # Android / SPD account API contract
 
 Source of truth inspected read-only:
-`/Users/busnet/Documents/SpdVpn/androidApp/src/main/java/io/spdvpn/android/account/AccountApi.kt`,
+`<client-checkout>/androidApp/src/main/java/io/spdvpn/android/account/AccountApi.kt`,
 `AccountModels.kt`, `AccountRepository.kt`, `vpn/PremiumVpnCoordinator.kt`, `XrayConfigPolicy.kt`.
 No Android files are modified by this task. Implemented route names and required response fields
 match that client's DTOs. Additional observation/sync fields are backward compatible with its

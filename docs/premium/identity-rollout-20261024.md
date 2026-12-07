@@ -15,7 +15,7 @@ Run on the Mac, only after reviewing all current backend source changes. The wor
 already dirty; the artifact includes the current source, not just a two-line patch.
 
 ```sh
-cd /Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0
+cd <backend-checkout>
 git diff --check
 shasum -a 256 build/libs/spd-vpn-backend-all.jar
 # Audited candidate:

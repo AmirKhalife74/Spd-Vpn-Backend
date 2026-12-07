@@ -50,7 +50,13 @@ class PremiumService(val database: PremiumDatabase, val security: PremiumSecurit
         validateKey(requestKey)
         if (request.existingPasarGuardUserId != null && (request.existingPasarGuardUserId <= 0 || !request.confirmExistingUser))
             bad("اتصال به حساب موجود نیاز به شناسه و تأیید صریح دارد")
-        val fingerprint = sha256("CREATE|$username|${request.planId}|${request.existingPasarGuardUserId}")
+        val maxConnections = request.maxConcurrentConnections
+        validateConnectionLimit(maxConnections)
+        validateConnectionLimit(request.maxActiveDevices)
+        val createFingerprint = "CREATE|$username|${request.planId}|${request.existingPasarGuardUserId}"
+        // Keep existing idempotency records valid for unlimited requests.
+        val fingerprint = sha256((maxConnections?.let { "$createFingerprint|$it" } ?: createFingerprint) +
+            (request.maxActiveDevices?.let { "|devices=$it" } ?: ""))
         val key = "$actor:$requestKey"
         existing(key, fingerprint)?.let { return it }
         val hash = passwords.hash(request.password)
@@ -61,15 +67,41 @@ class PremiumService(val database: PremiumDatabase, val security: PremiumSecurit
                 val id = UUID.randomUUID().toString(); val at = clock()
                 val target = SyncTarget(if (plan.lifetime) null else Math.addExact(at, plan.durationDays!!.toLong() * 86_400_000), plan.quotaBytes)
                 val instance = c.rows("SELECT id FROM installation") { it.getString(1) }.single()
-                c.exec("INSERT INTO accounts(id,username,password_hash,plan_id,created_at,expires_at,quota_bytes,pg_id,pg_username,marker) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                c.exec("""INSERT INTO accounts(id,username,password_hash,plan_id,created_at,expires_at,quota_bytes,
+                    pg_id,pg_username,marker,max_concurrent_connections,max_active_devices) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     id, username, hash, plan.id, at, target.expiresAtEpochMillis, target.quotaBytes, request.existingPasarGuardUserId,
-                    "spd_${id.replace("-", "").take(28)}", "spd:$instance:$id")
+                    "spd_${id.replace("-", "").take(28)}", "spd:$instance:$id", maxConnections, request.maxActiveDevices)
+                if (request.maxActiveDevices != null) database.audit(c, actor, "LOGIN_DEVICE_LIMIT_UPDATED", at, id)
                 enqueue(c, id, if (request.existingPasarGuardUserId == null) "CREATE" else "LINK", target, key, fingerprint, actor)
                 database.view(c, database.account(c, id))
             }
         } catch (error: SQLException) {
             if (error.errorCode == 19) conflict("نام کاربری یا حساب VPN قبلاً استفاده شده است")
             unavailable("SPD_STORAGE_UNAVAILABLE")
+        }
+    }
+    private fun validateConnectionLimit(limit: Int?) {
+        if (limit != null && limit < 1) bad("سقف اتصال هم‌زمان باید عدد صحیح مثبت باشد")
+    }
+    suspend fun changeConnectionLimit(id: String, request: ChangeConnectionLimitRequest, actor: String): AccountView {
+        val limit = request.maxConcurrentConnections
+        validateConnectionLimit(limit)
+        return database.tx { c ->
+            val account = database.account(c, id)
+            if (account.maxConcurrentConnections == limit) return@tx database.view(c, account)
+            c.exec("UPDATE accounts SET max_concurrent_connections=? WHERE id=?", limit, id)
+            database.audit(c, actor, "CONNECTION_LIMIT_UPDATED", clock(), id)
+            database.view(c, database.account(c, id))
+        }
+    }
+    suspend fun changeLoginDeviceLimit(id: String, limit: Int?, actor: String): AccountView {
+        validateConnectionLimit(limit)
+        return database.tx { c ->
+            val account = database.account(c, id)
+            if (account.maxActiveDevices == limit) return@tx database.view(c, account)
+            c.exec("UPDATE accounts SET max_active_devices=? WHERE id=?", limit, id)
+            database.audit(c, actor, "LOGIN_DEVICE_LIMIT_UPDATED", clock(), id)
+            database.view(c, database.account(c, id))
         }
     }
     private fun validateKey(key: String) { if (!key.matches(Regex("[A-Za-z0-9_-]{8,128}"))) bad("Idempotency-Key معتبر لازم است") }
@@ -162,6 +194,40 @@ class PremiumService(val database: PremiumDatabase, val security: PremiumSecurit
             AuditEvent(it.getLong("id"), it.getString("actor"), it.getString("action"), it.getString("account_id"), it.getString("operation_id"), it.getLong("at")) }
         Page(events, total, offset, limit)
     }
+    /** Read-only targeting: uses existing account/plan/session rows; never changes VPN state. */
+    suspend fun notificationAudience(authorization: String?): app.spdvpn.backend.operations.VerifiedAudience {
+        if(authorization==null) return app.spdvpn.backend.operations.VerifiedAudience()
+        val raw=authorization.takeIf { it.startsWith("Bearer ") && it.length<=8192 }?.removePrefix("Bearer ") ?: unauthorized()
+        val owner=security.owner(raw)
+        val session=database.tx { c -> c.rows("SELECT id FROM user_sessions WHERE account_id=? AND access_hash=? AND access_expires_at>? AND refresh_expires_at>?",owner,sha256(raw),clock(),clock()) { it.getString(1) }.singleOrNull() } ?: unauthorized()
+        return notificationAudienceForSubject("$owner:$session")
+    }
+    suspend fun notificationAudienceForSubject(subject: String): app.spdvpn.backend.operations.VerifiedAudience = database.tx { c ->
+        val parts=subject.split(':')
+        if(parts.size!=2 || !parts[0].matches(Regex("[a-f0-9-]{36}")) || !parts[1].matches(Regex("[a-f0-9-]{36}"))) unauthorized()
+        val expiry=c.rows("SELECT refresh_expires_at FROM user_sessions WHERE account_id=? AND id=? AND refresh_expires_at>? AND revoked_at IS NULL",parts[0],parts[1],clock()) { it.getLong(1) }.singleOrNull() ?: unauthorized()
+        val a=database.account(c,parts[0]);database.plan(c,a.planId)
+        val entitled=status(a)==AccountStatus.ACTIVE && a.syncState==SyncState.SYNCED && a.confirmed?.status=="active" &&
+            a.confirmed.quotaBytes?.let { a.confirmed.usedBytes<it }!=false
+        val until=minOf(expiry,a.target.expiresAtEpochMillis ?: Long.MAX_VALUE,a.confirmed?.expiresAtEpochMillis ?: Long.MAX_VALUE)
+        app.spdvpn.backend.operations.VerifiedAudience(if(entitled) app.spdvpn.backend.operations.Audience.PREMIUM else app.spdvpn.backend.operations.Audience.FREE,
+            subject,if(entitled) until else expiry)
+    }
+    suspend fun notificationSubscriptionTotals(): app.spdvpn.backend.operations.SubscriptionTotals = database.tx { c ->
+        // One aggregate read: no account/profile exports and no per-account query loop.
+        val at=clock()
+        c.rows("""SELECT
+            coalesce(sum(CASE WHEN a.disabled=0 AND a.sync_state='SYNCED'
+                AND (a.expires_at IS NULL OR a.expires_at>?)
+                AND json_extract(a.confirmed,'$.status')='active'
+                AND (json_extract(a.confirmed,'$.expiresAtEpochMillis') IS NULL OR json_extract(a.confirmed,'$.expiresAtEpochMillis')>?) THEN 1 ELSE 0 END),0),
+            coalesce(sum(CASE WHEN a.disabled=0 AND coalesce(json_extract(a.confirmed,'$.status'),'')!='disabled'
+                AND (a.expires_at<=? OR json_extract(a.confirmed,'$.expiresAtEpochMillis')<=?) THEN 1 ELSE 0 END),0)
+            FROM accounts a JOIN plans p ON p.id=a.plan_id""",at,at,at,at) {
+            app.spdvpn.backend.operations.SubscriptionTotals(it.getLong(1),it.getLong(2))
+        }.single()
+    }
+
     suspend fun dashboard(): Map<String, Int> = database.tx { c ->
         mapOf("users" to c.rows("SELECT COUNT(*) FROM accounts") { it.getInt(1) }.single(),
             "disabled" to c.rows("SELECT COUNT(*) FROM accounts WHERE disabled=1") { it.getInt(1) }.single(),
@@ -289,8 +355,9 @@ class PremiumService(val database: PremiumDatabase, val security: PremiumSecurit
         val (id, tokens) = security.loginUser(request, ip)
         return SessionTokens(tokens.access, tokens.accessExpiry, tokens.refresh, tokens.refreshExpiry, profile(id), clock())
     }
-    suspend fun refreshSession(token: String): SessionTokens {
-        val (id, tokens) = security.refresh(token)
+    suspend fun refreshSession(token: String, installationCredential: String? = null,
+        refreshOperationId: String? = null): SessionTokens {
+        val (id, tokens) = security.refresh(token, installationCredential, refreshOperationId)
         return SessionTokens(tokens.access, tokens.accessExpiry, tokens.refresh, tokens.refreshExpiry, profile(id), clock())
     }
     suspend fun me(owner: String): AccountProfile {

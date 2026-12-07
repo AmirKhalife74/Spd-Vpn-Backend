@@ -12,6 +12,18 @@ RUN chmod +x gradlew \
     && ./gradlew --no-daemon clean test buildFatJar
 
 
+# SQLite must not extract executable native code into the noexec runtime tmpfs.
+ARG TARGETARCH
+RUN mkdir -p /workspace/sqlite-native \
+    && cd /workspace/sqlite-native \
+    && jar xf /workspace/build/libs/spd-vpn-backend-all.jar org/sqlite/native/Linux org/fusesource/jansi/internal/native/Linux \
+    && case "$TARGETARCH" in \
+         amd64) cp org/sqlite/native/Linux/x86_64/libsqlitejdbc.so libsqlitejdbc.so; cp org/fusesource/jansi/internal/native/Linux/x86_64/libjansi.so libjansi.so ;; \
+         arm64) cp org/sqlite/native/Linux/aarch64/libsqlitejdbc.so libsqlitejdbc.so; cp org/fusesource/jansi/internal/native/Linux/arm64/libjansi.so libjansi.so ;; \
+         *) echo "Unsupported SQLite image architecture" >&2; exit 1 ;; \
+       esac
+
+
 FROM eclipse-temurin:17-jre-jammy
 
 RUN apt-get update \
@@ -26,12 +38,17 @@ RUN apt-get update \
 
 WORKDIR /app
 
+COPY --from=build /workspace/sqlite-native/libsqlitejdbc.so /workspace/sqlite-native/libjansi.so /app/native/
+ENV JDK_JAVA_OPTIONS="-Dorg.sqlite.lib.path=/app/native -Dlibrary.jansi.path=/app/native"
+
 COPY --from=build \
     /workspace/build/libs/spd-vpn-backend-all.jar \
     /app/app.jar
 
 RUN mkdir -p /app/data \
-    && chown -R spdvpn:spdvpn /app
+    && chown -R spdvpn:spdvpn /app \
+    && chown -R root:root /app/native \
+    && chmod 0555 /app/native /app/native/*.so
 
 USER spdvpn
 

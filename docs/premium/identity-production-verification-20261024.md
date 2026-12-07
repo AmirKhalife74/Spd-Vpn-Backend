@@ -67,7 +67,7 @@ for every individual failed row, or prove that every failing row has a reliable 
 ## Exact origins and security boundaries
 
 - Android `AccountRepository.loadXrayProfile`, in
-  `/Users/busnet/Documents/SpdVpn/androidApp/src/main/java/io/spdvpn/android/account/AccountRepository.kt`,
+  `<client-checkout>/androidApp/src/main/java/io/spdvpn/android/account/AccountRepository.kt`,
   forces account/catalog refresh, checks entitlement and rejects the captured selected ID if
   absent: **local `PREMIUM_SERVER_CHANGED`, before profile HTTP**. The live catalog difference
   supplies this prevalidation condition; new repository tests exercise it without connecting.
@@ -119,7 +119,7 @@ persistent identity mapping is introduced by this correction.
 
 ## Changed files in THIS task
 
-Backend root `/Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0`:
+Backend root `<backend-checkout>`:
 
 - `src/test/kotlin/app/spdvpn/backend/premium/PremiumServerIdentityTest.kt`:
   four additional adapter regressions for independent IP/port rotation, subscription ordering
@@ -127,7 +127,7 @@ Backend root `/Users/busnet/Downloads/SPD-VPN-Backend-v0.1.0`:
 - `docs/premium/identity-production-verification-20261024.md` (this report).
 - `docs/premium/identity-rollout-20261024.md` (approval-gated rollout/rollback instructions).
 
-Android root `/Users/busnet/Documents/SpdVpn`:
+Android root `<client-checkout>`:
 
 - `androidApp/src/test/java/io/spdvpn/android/account/AccountRepositoryTest.kt`:
   two additional regressions for one-time policy-upgrade stale selections and repeated fresh

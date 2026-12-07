@@ -1,0 +1,6 @@
+# Merge after all live API Compose files for the initial rollout.
+services:
+  api:
+    image: ${SPD_AUTH_V4_IMAGE:?Set the verified v4 image reference}
+    environment:
+      SPD_ENFORCE_LOGIN_DEVICE_LIMITS: "false"

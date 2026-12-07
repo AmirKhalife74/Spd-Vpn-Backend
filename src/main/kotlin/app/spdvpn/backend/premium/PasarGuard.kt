@@ -169,6 +169,9 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
                 val settings = proxy["settings"]?.jsonObject ?: return@mapNotNull null
                 val peer = ((settings["vnext"] ?: settings["servers"]) as? JsonArray)?.singleOrNull()?.jsonObject ?: return@mapNotNull null
                 val host = peer["address"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                // Subscription status hosts can be configured with PasarGuard's loopback
+                // format variables. The phone cannot dial these as remote VPN peers.
+                if (isSubscriptionPlaceholderAddress(host)) return@mapNotNull null
                 val port = peer["port"]?.jsonPrimitive?.intOrNull?.takeIf { it in 1..65535 } ?: return@mapNotNull null
                 val alias = (obj["remarks"] as? JsonPrimitive)?.contentOrNull?.filterNot(Char::isISOControl)?.trim()?.take(120)
                     ?.takeIf(String::isNotBlank)
@@ -179,7 +182,14 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
                     ?: "endpoint-v2|$protocol|$host|$port|$network"
                 val key = sha256(identity).take(32)
                 val name = alias ?: host
-                IssuedProfile(PremiumServerSummary(key, "", "نامشخص", name, protocol.uppercase(), network), obj)
+                val stream = proxy["streamSettings"] as? JsonObject
+                val alpn = (stream?.get("tlsSettings") as? JsonObject)?.get("alpn") as? JsonArray
+                val tcpEndpoint = if (network in setOf("tcp", "raw", "ws", "grpc", "httpupgrade", "h2", "http",
+                        "xhttp", "splithttp") && alpn?.any { (it as? JsonPrimitive)?.contentOrNull == "h3" } != true &&
+                    host.length in 1..253 && host.all { it.isLetterOrDigit() || it in ".-:" }) {
+                    PremiumTcpEndpoint(host, port)
+                } else null
+                IssuedProfile(PremiumServerSummary(key, "", "نامشخص", name, protocol.uppercase(), network, tcpEndpoint), obj)
             }
             val grouped = eligible.groupBy { it.summary.id }
             val accepted = grouped.values.mapNotNull { it.singleOrNull() }
@@ -189,6 +199,12 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
         } catch (problem: PremiumProblem) { throw problem }
         catch (_: Exception) { unavailable("PASARGUARD_PROFILE_INVALID") }
     }
+    private fun isSubscriptionPlaceholderAddress(host: String): Boolean {
+        val address = host.trim().removeSurrounding("[", "]").trimEnd('.').lowercase()
+        return address in setOf("localhost", "0.0.0.0", "::", "::1", "0:0:0:0:0:0:0:0", "0:0:0:0:0:0:0:1") ||
+            address.matches(Regex("""127(?:\.[0-9]{1,3}){3}"""))
+    }
+
     private fun unsafeTls(value: JsonElement): Boolean = when (value) {
         is JsonObject -> value.any { (k, v) -> (k == "allowInsecure" && (v as? JsonPrimitive)?.booleanOrNull == true) || unsafeTls(v) }
         is JsonArray -> value.any(::unsafeTls)

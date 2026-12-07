@@ -1,0 +1,10 @@
+# Only after operator review; external existing credential file, never committed or displayed.
+services:
+  api:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/google_application_credentials
+    secrets:
+      - google_application_credentials
+secrets:
+  google_application_credentials:
+    file: ${GOOGLE_APPLICATION_CREDENTIALS_FILE:?Set the approved external server credential configuration path}

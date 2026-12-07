@@ -1,0 +1,4 @@
+services:
+  api:
+    environment:
+      SPD_DATABASE_PATH: /app/data/account-restored.sqlite

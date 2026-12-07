@@ -1,5 +1,8 @@
 package app.spdvpn.backend
 
+import app.spdvpn.backend.operations.*
+import app.spdvpn.backend.freexray.FreeXrayRuntime
+import app.spdvpn.backend.freexray.freeXrayPublicRoutes
 import app.spdvpn.backend.premium.PremiumConfig
 import app.spdvpn.backend.premium.PremiumRuntime
 import app.spdvpn.backend.premium.PremiumProblem
@@ -39,6 +42,8 @@ import io.ktor.server.application.install
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.plugins.compression.gzip
+import io.ktor.server.plugins.compression.excludeContentType
+import app.spdvpn.backend.panel.apkContentType
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.cors.CORSConfig
@@ -89,11 +94,33 @@ fun Application.module() {
     val premium = runBlocking { PremiumRuntime.open(premiumConfig) }
     service.start(serviceScope)
     premium.start(serviceScope)
-    configureApplication(service, config, json, premium)
+    val operations=try {
+        val operationPath=java.nio.file.Path.of(System.getenv("PUSH_DATABASE_PATH") ?: "data/push/operations.sqlite").toAbsolutePath().normalize()
+        require(operationPath !in listOf(config.cachePath,config.healthSnapshotPath,premiumConfig.databasePath,premiumConfig.panelContentPath).map { it.toAbsolutePath().normalize() })
+        OperationsRuntime.create(premium.panel,httpClient,serviceScope,authoritativeAccounts=object:AccountAudienceResolver {
+            override suspend fun resolve(authorization:String?)=safeAudience { premium.service.notificationAudience(authorization) }
+            override suspend fun current(subject:String)=safeAudience { premium.service.notificationAudienceForSubject(subject) }
+            private suspend fun safeAudience(block:suspend ()->VerifiedAudience):VerifiedAudience = try { block() }
+                catch(e:PremiumProblem) { throw OperationException(e.status,if(e.status in setOf(401,403)) "ACCOUNT_SESSION_REVOKED" else "ACCOUNT_VERIFICATION_UNAVAILABLE") }
+        },subscriptions=SubscriptionSource { premium.service.notificationSubscriptionTotals() })
+    } catch(_:Exception) { environment.log.error("PUSH_CONFIGURATION_UNAVAILABLE");null }
+    val freeXray = try {
+        FreeXrayRuntime.open(System.getenv(), listOf(
+            config.cachePath, config.healthSnapshotPath, premiumConfig.databasePath, premiumConfig.panelContentPath,
+            java.nio.file.Path.of(System.getenv("PUSH_DATABASE_PATH") ?: "data/push/operations.sqlite"),
+        ), json)
+    } catch (_: Exception) {
+        environment.log.error("FREE_XRAY_CONFIGURATION_UNAVAILABLE")
+        null
+    }
+    freeXray?.start(serviceScope)
+    configureApplication(service, config, json, premium,operations?.first, freeXray)
 
     monitor.subscribe(ApplicationStopping) {
         serviceScope.cancel()
         httpClient.close()
+        operations?.first?.close()
+        operations?.second?.close()
         premium.close()
     }
 }
@@ -103,6 +130,8 @@ fun Application.configureApplication(
     config: AppConfig,
     json: Json = applicationJson(),
     premium: PremiumRuntime? = null,
+    operations: OperationsService? = null,
+    freeXray: FreeXrayRuntime? = null,
 ) {
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
@@ -112,12 +141,12 @@ fun Application.configureApplication(
         json(json)
     }
     install(Compression) {
-        gzip()
+        gzip { excludeContentType(apkContentType) }
     }
     install(CallLogging) {
         level = Level.INFO
         filter { call -> call.request.path().startsWith("/v1") &&
-            !call.request.path().startsWith("/v1/account") && !call.request.path().startsWith("/v1/premium") }
+            !call.request.path().startsWith("/v1/app/installations") && !call.request.path().startsWith("/v1/app/push-tokens") && !call.request.path().startsWith("/v1/account") && !call.request.path().startsWith("/v1/premium") }
     }
     // Public API CORS is not admin authorization. Scope it away from same-origin admin routes:
     // behind TLS termination, Ktor's local HTTP origin must not reject admin PUT before CSRF.
@@ -151,6 +180,7 @@ fun Application.configureApplication(
         }
     }
     install(StatusPages) {
+        exception<OperationException> { call,error -> call.respondError(HttpStatusCode.fromValue(error.status),error.code,error.code) }
         exception<PremiumProblem> { call, error ->
             call.response.headers.append(HttpHeaders.CacheControl, "no-store")
             call.respondError(HttpStatusCode.fromValue(error.status), error.code, error.safeMessage)
@@ -181,7 +211,7 @@ fun Application.configureApplication(
         }
         exception<Throwable> { call, error ->
             if (error is CancellationException) throw error
-            if (call.request.path().startsWith("/admin") || call.request.path().startsWith("/v1/account") ||
+            if (call.request.path().startsWith("/v1/app/") || call.request.path().startsWith("/admin") || call.request.path().startsWith("/v1/account") ||
                 call.request.path().startsWith("/v1/premium")) {
                 call.application.environment.log.error("Private API request failed (details suppressed)")
             } else call.application.environment.log.error("Unhandled request error", error)
@@ -196,9 +226,10 @@ fun Application.configureApplication(
         route("/") {
             install(CORS, publicCors)
             apiRoutes(service, config.proberSharedSecret, json)
-            if (premium != null) premiumPublicRoutes(premium, json)
+            freeXrayPublicRoutes(freeXray)
+            if (premium != null) premiumPublicRoutes(premium, json,operations,System.getenv("PUSH_TRUSTED_PROXY_PEERS").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet())
         }
-        if (premium != null) premiumRoutes(premium, service, json)
+        if (premium != null) premiumRoutes(premium, service, json,operations, freeXray)
     }
 }
 
