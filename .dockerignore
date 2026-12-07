@@ -7,3 +7,17 @@ data
 .env
 *.iml
 *.md
+**/.env*
+**/secrets
+**/credentials
+**/deploy@*
+**/*.key
+**/*.pem
+**/*.p8
+**/*.p12
+**/*.jks
+**/*service-account*.json
+**/*.sqlite*
+**/*.db*
+**/*.backup
+**/node_modules

@@ -1,4 +1,8 @@
+> Phase 2.6 deployment preparation: [reviewed rollout and rollback checklist](docs/phase26-rollout.md). Do not execute production changes from the generic guide without the Phase 2.6 approval and compatibility gates.
+
 # SPD VPN Backend
+
+The independent [client repository](https://github.com/AmirKhalife74/SpdVpn) contains the Android, iOS, and Desktop apps. This checkout contains the Ktor API, Admin Panel, Prober, SQLite migrations, and deployment examples.
 
 Small Ktor service that downloads VPN Gate's public CSV catalog outside the filtered network, validates it, keeps a last-known-good disk cache, and exposes a compact JSON API to SPD VPN clients.
 
@@ -37,6 +41,8 @@ structure. Node is required only for frontend checks/browser tests, not for serv
 | `GET` | `/v1/countries` | Countries and available-server counts |
 | `GET` | `/v1/servers` | Filtered, sorted, paginated server summaries |
 | `GET` | `/v1/servers/{id}/config` | Complete decoded OpenVPN profile |
+| `GET` | `/v2/free/servers` | Health-qualified Free Xray catalog |
+| `GET` | `/v2/free/servers/{id}/profile` | Short-lived VLESS profile and revision |
 | `POST` | `/internal/v1/probe-results` | Authenticated result intake for the isolated probe worker |
 
 `GET /v1/servers` query parameters:
@@ -67,7 +73,7 @@ The complete machine-readable contract is in [`docs/openapi.yaml`](docs/openapi.
 Requirements: JDK 17. The checked-in Gradle Wrapper downloads the pinned Gradle version and verifies its SHA-256 checksum.
 
 ```bash
-./gradlew test :prober:test
+./gradlew test :prober:test buildFatJar
 ./gradlew run
 ```
 
@@ -157,3 +163,9 @@ Health persistence is independent from the VPN Gate catalog. Entries that remain
 - `softEtherTcpPort` comes only from the HTML table's SSL-VPN cell. It is omitted when unknown; the backend never assumes port 443.
 - `softEtherTlsServerName` is a canonical `*.opengw.net` TLS identity derived only from a valid VPN Gate hostname. Short single-label VPN Gate names are suffixed safely; IPs and unknown domains are rejected.
 - OpenVPN exists only in the opt-in prober image. The API image and API container privileges remain unchanged.
+
+## Free Xray development
+
+The v2 catalog is empty by default. See [collector setup](docs/free-xray-phase-1.md) and [prober setup](docs/free-xray-phase-2.md). Use an independent local SQLite catalog, an independently generated catalog encryption key, approved source hosts, a pinned compatible Xray core, and HTTPS benchmark endpoints you control. An optional `X-SPD-Exit-Country` ISO country code from the HTTPS benchmark is published only when the stability samples agree. Source approval, collection budgets, probe concurrency, and health thresholds are managed in the Admin Panel.
+
+Use [`.env.example`](.env.example) for local configuration. Transfer environment values, Firebase service-account credentials, signing or catalog keys, and production databases only through the approved private transfer channel. The frontend checks require Node.js, with Playwright for the browser tests. The server itself needs JDK 17 or Docker with Compose.
