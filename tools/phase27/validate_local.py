@@ -5,7 +5,7 @@ from pathlib import Path
 BASE='http://127.0.0.1:18087'
 ROOT=Path(__file__).resolve().parents[2]
 EVIDENCE=ROOT / 'build' / 'phase27-evidence'
-COMPOSE=['docker','--context','desktop-linux','compose','-p','spdvpn-phase27-qa','-f',str(ROOT/'tools/phase27/compose.local.yaml')]
+COMPOSE=['docker','compose','-p','spdvpn-phase27-qa','-f',str(ROOT/'tools/phase27/compose.local.yaml')]
 checks={};cookie=None;csrf=None
 
 def record(name,value):

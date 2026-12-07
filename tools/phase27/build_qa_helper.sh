@@ -5,12 +5,12 @@ cd "$(dirname "$0")/../.."
 work="$(mktemp -d)"
 container=""
 cleanup() {
-    if [[ -n "$container" ]]; then docker --context desktop-linux rm "$container" >/dev/null; fi
+    if [[ -n "$container" ]]; then docker rm "$container" >/dev/null; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
-container="$(docker --context desktop-linux create --platform linux/amd64 --network none "${SPD_QA_HELPER_IMAGE:-spdvpn/phase27:backend}")"
-docker --context desktop-linux cp "$container:/app/app.jar" "$work/app.jar"
+container="$(docker create --platform linux/amd64 --network none "${SPD_QA_HELPER_IMAGE:-spdvpn/phase27:backend}")"
+docker cp "$container:/app/app.jar" "$work/app.jar"
 mkdir "$work/classes"
 javac --release 17 -cp "$work/app.jar" -d "$work/classes" \
     tools/phase27/QaFixture.java tools/phase27/SQLiteSnapshot.java

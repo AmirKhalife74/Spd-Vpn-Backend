@@ -33,12 +33,12 @@ class Stage:
         self.name = "spd-auth-stage-" + secrets.token_hex(5)
         self.volume = self.name + "_stage-data"
         self.helper = work / "qa.jar"
-        self.env = {key: os.environ[key] for key in ("PATH", "HOME", "JAVA_HOME") if key in os.environ}
+        self.env = {key: os.environ[key] for key in ("PATH", "HOME", "JAVA_HOME", "DOCKER_CONTEXT", "DOCKER_HOST") if key in os.environ}
         self.env.update(SPD_STAGE_IMAGE=CANDIDATE, SPD_STAGE_FIXTURE_IMAGE=CANDIDATE,
                         SPD_STAGE_HELPER=str(self.helper),
                         SPD_STAGE_PUSH_KEY=base64.b64encode(secrets.token_bytes(32)).decode(),
                         SPD_STAGE_PROBER_KEY=secrets.token_urlsafe(32))
-        self.cmd = ["docker", "--context", "desktop-linux", "compose", "--env-file", "/dev/null",
+        self.cmd = ["docker", "compose", "--env-file", "/dev/null",
                     "-p", self.name, "-f", str(ROOT / "tools/auth-rollout/compose.staging.yaml")]
 
     def compose(self, *args):
@@ -46,7 +46,7 @@ class Stage:
 
     def initialize(self):
         for ref in [PREVIOUS, CANDIDATE, FALLBACK]:
-            found = run(["docker", "--context", "desktop-linux", "image", "inspect", "--format",
+            found = run(["docker", "image", "inspect", "--format",
                          "{{.Id}} {{.Os}}/{{.Architecture}}", ref]).decode().strip()
             assert found == ref.split("@")[1] + " linux/amd64", found
         run(["bash", str(ROOT / "tools/phase27/build_qa_helper.sh")],
@@ -96,7 +96,7 @@ class Stage:
                               "seed", destination], (self.work / local).read_bytes())
 
     def volume_task(self, args, data=None, uid="0"):
-        return run(["docker", "--context", "desktop-linux", "run", "--rm", "-i", "--platform", "linux/amd64",
+        return run(["docker", "run", "--rm", "-i", "--platform", "linux/amd64",
                     "--pull", "never", "--network", "none", "--user", uid,
                     "--mount", f"type=volume,src={self.volume},dst=/app/data",
                     "--mount", f"type=bind,src={self.helper},dst=/qa.jar,readonly",
@@ -128,7 +128,7 @@ class Stage:
         self.env["SPD_STAGE_IMAGE"] = image
         self.compose("up", "-d", "--pull", "never", "--force-recreate", "api", "fixture")
         ids = [self.compose("ps", "-q", service).decode().strip() for service in ("api", "fixture")]
-        inspect = json.loads(run(["docker", "--context", "desktop-linux", "inspect", *ids]))
+        inspect = json.loads(run(["docker", "inspect", *ids]))
         assert inspect[0]["Image"] == image.split("@")[1]
         assert inspect[0]["HostConfig"]["NetworkMode"] == "none"
         assert inspect[1]["HostConfig"]["NetworkMode"] == "container:" + inspect[0]["Id"]
