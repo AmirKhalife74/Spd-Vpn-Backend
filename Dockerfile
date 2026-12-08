@@ -6,6 +6,7 @@ COPY gradlew gradlew.bat ./
 COPY gradle ./gradle
 COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY prober/build.gradle.kts ./prober/build.gradle.kts
+COPY prober/src ./prober/src
 COPY src ./src
 
 RUN chmod +x gradlew \

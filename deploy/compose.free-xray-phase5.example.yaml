@@ -1,0 +1,21 @@
+# Append after the complete active Compose stack. Apply to the API service only.
+services:
+  api:
+    image: "${FREE_XRAY_PHASE5_IMAGE:?set the verified backend candidate image}"
+    env_file:
+      - "${FREE_XRAY_PHASE5_ENV_FILE:?set the absolute path to the private runtime environment file}"
+    environment:
+      FREE_XRAY_DATABASE_PATH: /app/free-xray/catalog.sqlite
+      FREE_XRAY_PROBE_EXECUTABLE: /app/free-xray-core/xray
+    volumes:
+      - type: bind
+        source: "${FREE_XRAY_PHASE5_STATE_DIR:?set the catalog data directory}"
+        target: /app/free-xray
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${FREE_XRAY_PHASE5_CORE_FILE:?set the pinned Linux Xray executable}"
+        target: /app/free-xray-core/xray
+        read_only: true
+        bind:
+          create_host_path: false

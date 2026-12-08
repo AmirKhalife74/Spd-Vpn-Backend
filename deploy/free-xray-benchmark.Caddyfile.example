@@ -1,0 +1,17 @@
+# Use a dedicated approved hostname with a valid TLS certificate.
+# Create download.bin with at least 262144 bytes. Supply a separate authorized DoH JSON resolver.
+{$SPD_FREE_XRAY_BENCHMARK_HOST} {
+	@health path /health
+	handle @health {
+		respond 204
+	}
+	@download path /download
+	handle @download {
+		root * /srv/spd-free-xray-benchmark
+		rewrite * /download.bin
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
