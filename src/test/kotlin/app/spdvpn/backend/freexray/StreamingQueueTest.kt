@@ -36,6 +36,7 @@ class StreamingQueueTest {
 
         // Cross the row limit after at least one staging transaction has committed.
         catalog.saveSettings(FreeXraySettings(maxFeedRows = 150), "admin", ++now)
+        now += 15 * 60_000
         bytes = (5_000..5_151).joinToString("\n") { row(it) }.toByteArray()
         collector.collect()
         assertEquals(4_200, catalog.sources(now).single().activeProfiles)

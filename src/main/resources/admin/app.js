@@ -53,7 +53,7 @@ async function api(path,method="GET",body,key) {
     const code=data.error?.code;
     if(code==="CSRF_INVALID")throw new Error("اعتبار امنیتی درخواست معتبر نیست (HTTP 403)؛ صفحه را تازه‌سازی کن و دوباره وارد شو.");
     if(code==="ORIGIN_INVALID")throw new Error("مبدأ درخواست مدیریتی معتبر نیست (HTTP 403)؛ پنل را از آدرس اصلی و امن آن باز کن.");
-    throw new Error(typeof data.error?.message==="string" && data.error.message ? data.error.message : responseFailure(response.status));
+    const failure=new Error(typeof data.error?.message==="string" && data.error.message ? data.error.message : responseFailure(response.status));failure.code=code;throw failure;
   }
   return data.data;
 }
@@ -260,86 +260,97 @@ async function plans(g) {
     card("ساخت پلن جدید",[planEditor(draft,true,()=>plans(g))]),
     ...items.map(p=>card(p.title,[planEditor(p,false,()=>plans(g))]))],g);
 }
+let fxLanguage = "fa";
+try { if (localStorage.getItem("spd-free-language") === "en") fxLanguage="en"; } catch {}
+const fxCopy = {
+ en: {
+  title:"Free Xray sources",language:"Language",refresh:"Refresh",legacy:"Legacy VPN Gate cache",legacyNote:"Historical compatibility data. VPN Gate workers are disabled in production.",status:"Status",servers:"Cached servers",stale:"Stale cache",yes:"Yes",no:"No",settings:"Collection and health limits",save:"Save settings",saved:"Settings saved",create:"Add source for review",name:"Source name",url:"HTTPS subscription URL",record:"Permission / source review record",ttl:"Profile lifetime (minutes)",submit:"Save for review",recordNote:"Review records are preserved. Collection approval does not grant publication permission.",empty:"No sources configured",pending:"Awaiting approval",approved:"Approved",paused:"Source paused",withdrawn:"Withdrawn",configured:"Configured",on:"On",off:"Off",blocked:"Blocked by source approval",disabled:"Disabled",running:"Enabled",collection:"Collection",probing:"Probing",publication:"Publication",lastFetch:"Last fetch attempt",lastSuccess:"Last successful collection",nextFetch:"Next eligible fetch",never:"Never",notScheduled:"Not scheduled",due:"Due now",fetchNow:"Fetch now",fetchScheduled:"Fetch scheduled",fetchNote:"Fetch now respects source approval, collection settings and the polling interval.",accepted:"Accepted (last collection)",rejected:"Rejected (last collection)",queued:"Queued for probing",qualified:"Health-qualified",published:"Published shortlist",approve:"Approve source access",pause:"Pause source access",withdraw:"Withdraw source",withdrawConfirm:"Withdraw this source permanently?",neverFetched:"Not fetched yet",fetching:"Fetching",success:"Collection succeeded",failed:"Fetch failed",emptyFeed:"No valid profiles",interrupted:"Previous attempt interrupted",noPublished:"The public Free catalog has no published, health-qualified servers. Clients cannot connect until eligible profiles are published.",publicationNote:"Publication requires source approval and a current successful health check. Turning it off leaves collection and probing unchanged.",operationFailed:"Action failed. Check your session, permissions and source state.",notDue:"This source is not due yet. Check the next eligible fetch time.",notApproved:"Approve source access before fetching.",collectionDisabled:"Enable collection before fetching.",busy:"A fetch is already queued or the request queue is busy.",sourceMissing:"Source not found.",invalidSource:"The HTTPS source or supplied fields were rejected.",invalidState:"This source transition is not allowed.",invalidPublication:"Approve the source and verify publication authorization first.",invalidSettings:"Check the configured bounds and probe budgets.",maxFeedBytes:"Maximum feed bytes",maxFeedRows:"Maximum feed rows",collectionIntervalMinutes:"Fetch interval (minutes)",probeConcurrency:"Parallel probes",probesPerSweep:"Probe budget per sweep",newProbesPerSweep:"New profiles per sweep",maxLatencyMs:"Maximum median latency (ms)",minDownloadBytesPerSecond:"Minimum download bytes/sec",httpFailed:"Source returned HTTP",FETCH_DNS_FAILED:"Source DNS failed",FETCH_TLS_FAILED:"Source TLS validation failed",FETCH_TIMEOUT:"Source request timed out",FETCH_REJECTED:"Response or feed limit rejected",FETCH_FAILED:"Source request failed",NO_VALID_PROFILES:"No supported valid profiles were collected"
+ },
+ fa: {
+  httpFailed:"پاسخ HTTP منبع",title:"منابع Free Xray",language:"زبان",refresh:"تازه‌سازی",legacy:"حافظهٔ تاریخی VPN Gate",legacyNote:"اطلاعات قدیمی برای سازگاری حفظ شده‌اند. پردازشگرهای VPN Gate در محیط عملیاتی خاموش‌اند.",status:"وضعیت",servers:"سرورهای ذخیره‌شده",stale:"حافظهٔ قدیمی",yes:"بله",no:"خیر",settings:"محدودیت‌های دریافت و سلامت",save:"ذخیرهٔ تنظیمات",saved:"تنظیمات ذخیره شد",create:"ثبت منبع برای بررسی",name:"نام منبع",url:"نشانی HTTPS اشتراک",record:"مدرک مجوز یا گزارش بررسی منبع",ttl:"اعتبار پروفایل به دقیقه",submit:"ثبت برای بررسی",recordNote:"سوابق مجوز حفظ می‌شوند. تأیید دریافت به معنی اجازهٔ انتشار نیست.",empty:"منبعی ثبت نشده است",pending:"در انتظار تأیید",approved:"تأییدشده",paused:"منبع متوقف است",withdrawn:"کنارگذاشته‌شده",configured:"تنظیم",on:"روشن",off:"خاموش",blocked:"منتظر تأیید دسترسی به منبع",disabled:"خاموش",running:"فعال‌شده",collection:"دریافت",probing:"بررسی سلامت",publication:"انتشار",lastFetch:"آخرین تلاش دریافت",lastSuccess:"آخرین دریافت موفق",nextFetch:"زمان مجاز دریافت بعدی",never:"هنوز انجام نشده",notScheduled:"زمان‌بندی نشده",due:"اکنون قابل دریافت",fetchNow:"دریافت اکنون",fetchScheduled:"دریافت در صف قرار گرفت",fetchNote:"دریافت دستی نیز تأیید منبع، فعال‌بودن دریافت و فاصلهٔ زمانی مجاز را رعایت می‌کند.",accepted:"پذیرفته‌شده در آخرین دریافت",rejected:"ردشده در آخرین دریافت",queued:"در صف بررسی سلامت",qualified:"دارای سلامت معتبر",published:"منتشرشده در فهرست کوتاه",approve:"تأیید دسترسی به منبع",pause:"توقف دسترسی به منبع",withdraw:"کنارگذاری منبع",withdrawConfirm:"این منبع برای همیشه کنار گذاشته شود؟",neverFetched:"هنوز دریافت نشده",fetching:"در حال دریافت",success:"دریافت موفق",failed:"دریافت ناموفق",emptyFeed:"پروفایل معتبری پیدا نشد",interrupted:"تلاش قبلی ناتمام مانده است",noPublished:"فهرست عمومی Free هنوز سرور منتشرشده با سلامت معتبر ندارد. تا انتشار پروفایل‌های واجد شرایط، اتصال اپ ممکن نیست.",publicationNote:"انتشار به تأیید منبع و بررسی سلامت معتبر نیاز دارد. خاموش‌کردن انتشار، دریافت یا بررسی سلامت را متوقف نمی‌کند.",operationFailed:"عملیات انجام نشد؛ نشست، دسترسی و وضعیت منبع را بررسی کنید.",notDue:"زمان مجاز دریافت بعدی نرسیده است؛ زمان نمایش‌داده‌شده را بررسی کنید.",notApproved:"ابتدا دسترسی به منبع را تأیید کنید.",collectionDisabled:"ابتدا دریافت این منبع را فعال کنید.",busy:"دریافت در صف است یا صف درخواست‌ها پر شده است.",sourceMissing:"منبع پیدا نشد.",invalidSource:"نشانی HTTPS یا اطلاعات منبع پذیرفته نشد.",invalidState:"این تغییر وضعیت مجاز نیست.",invalidPublication:"ابتدا منبع و مجوز انتشار را تأیید کنید.",invalidSettings:"محدودیت‌ها و بودجهٔ بررسی را کنترل کنید.",maxFeedBytes:"حداکثر حجم اشتراک (بایت)",maxFeedRows:"حداکثر ردیف اشتراک",collectionIntervalMinutes:"فاصلهٔ دریافت (دقیقه)",probeConcurrency:"بررسی هم‌زمان",probesPerSweep:"بودجهٔ بررسی در هر نوبت",newProbesPerSweep:"نامزد جدید در هر نوبت",maxLatencyMs:"حداکثر میانهٔ تأخیر (میلی‌ثانیه)",minDownloadBytesPerSecond:"حداقل سرعت دانلود (بایت در ثانیه)",FETCH_DNS_FAILED:"خطا در DNS منبع",FETCH_TLS_FAILED:"خطا در اعتبارسنجی TLS منبع",FETCH_TIMEOUT:"پایان مهلت دریافت منبع",FETCH_REJECTED:"پاسخ یا محدودیت اشتراک رد شد",FETCH_FAILED:"دریافت منبع ناموفق بود",NO_VALID_PROFILES:"پروفایل پشتیبانی‌شده و معتبری دریافت نشد"
+ }
+};
+const fxText=key=>/^FETCH_HTTP_[1-5][0-9]{2}$/.test(key)?`${fxCopy[fxLanguage].httpFailed} ${key.slice(-3)}`:fxCopy[fxLanguage][key]||key;
+const fxNumber=value=>new Intl.NumberFormat(fxLanguage==="fa"?"fa-IR":"en-US").format(value||0);
+const fxDate=value=>value==null?fxText("never"):new Date(value).toLocaleString(fxLanguage==="fa"?"fa-IR":"en-US");
+const fxState=state=>fxText(({PENDING:"pending",APPROVED:"approved",PAUSED:"paused",WITHDRAWN:"withdrawn"})[state]||"pending");
+const fxErrorKeys={FREE_XRAY_FETCH_NOT_DUE:"notDue",FREE_XRAY_FETCH_NOT_APPROVED:"notApproved",FREE_XRAY_FETCH_DISABLED:"collectionDisabled",FREE_XRAY_FETCH_BUSY:"busy",FREE_XRAY_FETCH_MISSING:"sourceMissing",FREE_XRAY_SOURCE_INVALID:"invalidSource",FREE_XRAY_STATE_INVALID:"invalidState",FREE_XRAY_PUBLICATION_INVALID:"invalidPublication",FREE_XRAY_SETTINGS_INVALID:"invalidSettings"};
+async function fxApi(...args){try{return await api(...args);}catch(error){throw new Error(fxText(fxErrorKeys[error.code]||"operationFailed"));}}
+async function fxReload(g){
+ if(currentPage!=="free"||generation!==g)return;
+ const result=await fxApi("free-xray/sources");
+ if(currentPage!=="free"||generation!==g)return;
+ const list=$("fx-source-list");if(list)list.replaceChildren(...fxSourceCards(result.sources,g));
+}
+function fxSchedule(g){
+ clearTimeout(detailTimer);detailTimer=setTimeout(async()=>{
+  if(currentPage!=="free"||generation!==g)return;
+  try{await fxReload(g);}catch{}finally{if(currentPage==="free"&&generation===g)fxSchedule(g);}
+ },10000);
+}
 async function free(g) {
-  const h=await api("free");
-  const xray=await api("free-xray/sources").catch(()=>null);
-  const xraySettings=xray?.enabled ? await api("free-xray/settings").catch(()=>null) : null;
-  render([card("کاتالوگ واقعی VPN Gate",[details([["وضعیت",h.status],["آماده",h.ready?"بله":"خیر"],["سرورها",fa.format(h.serverCount)],["آخرین بروزرسانی موفق",h.lastRefreshSuccessAtEpochMillis?date(h.lastRefreshSuccessAtEpochMillis):"نامشخص"],["cache قدیمی",h.source?.stale?"بله":h.source?"خیر":"نامشخص"]]),
-    text("p","بروزرسانی از همان pipeline CSV/HTML و health موجود استفاده می‌کند. در شکست منبع، cache معتبر حفظ می‌شود.","muted"),
-    button("بروزرسانی دستی سرورهای Free",async()=>{await api("free/refresh","POST",{});toast("کاتالوگ بروزرسانی شد");await free(g);},"primary")]),xray?.enabled ? freeXraySources(xray.sources,g) : null,
-    xraySettings ? freeXraySettings(xraySettings,g) : null],g);
+ const h=await api("free");const xray=await fxApi("free-xray/sources");
+ const settings=xray.enabled?await fxApi("free-xray/settings"):null;
+ const language=node("select",{value:fxLanguage,ariaLabel:fxText("language"),onchange:async event=>{
+  fxLanguage=event.target.value;try{localStorage.setItem("spd-free-language",fxLanguage);}catch{}await free(g);
+ }},[node("option",{value:"fa",text:"فارسی"}),node("option",{value:"en",text:"English"})]);language.value=fxLanguage;
+ const area=node("div",{className:"fx-area stack",dir:fxLanguage==="fa"?"rtl":"ltr"},[
+  node("div",{className:"toolbar"},[text("h2",fxText("title")),node("div",{className:"actions"},[language,button(fxText("refresh"),()=>free(g))])]),
+  card(fxText("legacy"),[details([[fxText("status"),h.status],[fxText("servers"),fxNumber(h.serverCount)],[fxText("stale"),h.source?.stale?fxText("yes"):fxText("no")]]),text("p",fxText("legacyNote"),"muted")]),
+  xray.enabled?freeXraySources(xray.sources,g):notice(fxText("empty")),settings?freeXraySettings(settings,g):null
+ ].filter(Boolean));render([area],g);$("page-title").textContent=fxText("title");fxSchedule(g);
 }
-function freeXraySettings(settings,g) {
-  const limits=[
-    ["maxFeedBytes","حداکثر حجم اشتراک (بایت)",65536,8388608],
-    ["maxFeedRows","حداکثر ردیف اشتراک",100,30000],
-    ["collectionIntervalMinutes","فاصلهٔ دریافت (دقیقه)",10,60],
-    ["probeConcurrency","آزمایش هم‌زمان",1,4],
-    ["probesPerSweep","حداکثر نامزدها در هر نوبت",2,16],
-    ["newProbesPerSweep","حداکثر نامزد جدید در هر نوبت",1,4],
-    ["maxLatencyMs","حداکثر میانهٔ تأخیر (میلی‌ثانیه)",100,5000],
-    ["minDownloadBytesPerSecond","حداقل سرعت دانلود (بایت در ثانیه)",32768,10485760]
-  ];
-  const editor=form(limits.map(([key,label,min,max])=>field(label,key,"number",settings[key],{required:true,min,max,step:1})),
-    "ذخیرهٔ تنظیمات",async data=>{
-      const updated=Object.fromEntries(limits.map(([key])=>[key,Number(data.get(key))]));
-      await api("free-xray/settings","PUT",updated);
-      toast("تنظیمات Free Xray ذخیره شد");
-      await free(g);
-    });
-  return card("تنظیمات Free Xray",[editor]);
+function freeXraySettings(settings,g){
+ const limits=[["maxFeedBytes",65536,8388608],["maxFeedRows",100,30000],["collectionIntervalMinutes",10,60],["probeConcurrency",1,4],["probesPerSweep",2,16],["newProbesPerSweep",1,4],["maxLatencyMs",100,5000],["minDownloadBytesPerSecond",32768,10485760]];
+ return card(fxText("settings"),[form(limits.map(([key,min,max])=>field(fxText(key),key,"number",settings[key],{required:true,min,max,step:1})),fxText("save"),async data=>{
+  await fxApi("free-xray/settings","PUT",Object.fromEntries(limits.map(([key])=>[key,Number(data.get(key))])));toast(fxText("saved"));await free(g);
+ })]);
 }
-function freeXraySources(sources,g) {
-  const name=node("input",{required:true,maxLength:100});
-  const url=node("input",{required:true,type:"url",maxLength:2048,autocomplete:"off",dir:"ltr"});
-  const evidence=node("textarea",{required:true,maxLength:2000});
-  const ttl=node("input",{required:true,type:"number",min:20,max:1440,value:"60"});
-  const submit=node("button",{type:"submit",className:"primary",text:"ثبت منبع برای بررسی"});
-  const form=node("form",{onsubmit:async event=>{
-    event.preventDefault();
-    submit.disabled=true;
-    try {
-      await api("free-xray/sources","POST",{name:name.value,url:url.value,permissionEvidence:evidence.value,ttlMinutes:Number(ttl.value),publicationEnabled:false});
-      form.reset();
-      url.value="";
-      await free(g);
-    } catch(error) {toast(error.message,true);}
-    finally {submit.disabled=false;}
-  }},[
-    node("label",{},["نام منبع",name]),node("label",{},["نشانی HTTPS اشتراک",url]),
-    node("label",{},["مدرک اجازهٔ دریافت، بررسی سلامت و بازنشر عمومی",evidence]),
-    node("label",{},["اعتبار پروفایل به دقیقه",ttl]),submit
-  ]);
-  const states={PENDING:"در انتظار تأیید",APPROVED:"تأیید شده",PAUSED:"متوقف"};
-  const rows=sources.map(source=>{
-    const change=(label,state)=>button(label,async()=>{
-      if(state==="WITHDRAWN"&&!window.confirm("این منبع برای همیشه کنار گذاشته شود؟"))return;
-      await api(`free-xray/sources/${encodeURIComponent(source.id)}/state`,"POST",{state});
-      await free(g);
-    });
-    return [source.name,text("span",source.host,"ltr"),states[source.state],source.permissionEvidence,
-      source.lastSuccessAt?date(source.lastSuccessAt):"—",fa.format(source.activeProfiles),fa.format(source.rejectedCount),
-      node("div",{className:"actions"},[
-        source.state==="APPROVED"?change("توقف","PAUSED"):change("تأیید","APPROVED"),
-        button(source.collectionEnabled ? "Pause collection" : "Enable collection",async()=>{
-          await api(`free-xray/sources/${encodeURIComponent(source.id)}/processing`,"POST",{collectionEnabled:!source.collectionEnabled,probingEnabled:source.probingEnabled});await free(g);
-        }),
-        button(source.probingEnabled ? "Pause probing" : "Enable probing",async()=>{
-          await api(`free-xray/sources/${encodeURIComponent(source.id)}/processing`,"POST",{collectionEnabled:source.collectionEnabled,probingEnabled:!source.probingEnabled});await free(g);
-        }),
-        button(source.publicationEnabled ? "Pause publication" : "Enable publication",async()=>{
-          if(!source.publicationEnabled && source.state!=="APPROVED") {toast("Approve collection and verify redistribution permission first",true);return;}
-          await api(`free-xray/sources/${encodeURIComponent(source.id)}/publication`,"POST",{enabled:!source.publicationEnabled});
-          await free(g);
-        }),
-        change("کنارگذاری","WITHDRAWN")
-      ])];
-  });
-  return card("منابع Free Xray",[
-    notice("فقط پروفایل‌هایی که بررسی سلامت معتبر دارند منتشر می‌شوند."),
-    form,table(["نام","میزبان","وضعیت","مدرک مجوز","آخرین دریافت موفق","پروفایل‌های معتبر","ردشده","عملیات"],rows)
-  ]);
+function fxToggle(source,key,label,g){
+ const permitted=source.state==="APPROVED";
+ const checked=!!source[key];
+ const input=node("input",{type:"checkbox",role:"switch",checked,ariaLabel:fxText(label),disabled:key==="publicationEnabled"&&!permitted&&!checked});
+ input.addEventListener("change",async()=>{
+  input.disabled=true;try{
+   if(key==="publicationEnabled")await fxApi(`free-xray/sources/${encodeURIComponent(source.id)}/publication`,"POST",{enabled:input.checked});
+   else await fxApi(`free-xray/sources/${encodeURIComponent(source.id)}/processing`,"POST",{collectionEnabled:key==="collectionEnabled"?input.checked:source.collectionEnabled,probingEnabled:key==="probingEnabled"?input.checked:source.probingEnabled});
+   await fxReload(g);
+  }catch(error){input.checked=checked;toast(error.message,true);}finally{input.disabled=false;}
+ });
+ return node("label",{className:"fx-toggle"},[node("span",{},[text("b",fxText(label)),text("small",!permitted?fxText("blocked"):checked?fxText("running"):fxText("disabled"))]),input]);
 }
+function fxSourceCards(sources,g){
+ const result=[];
+ if(!sources.some(s=>(s.publishedCount||0)>0))result.push(notice(fxText("noPublished")));
+ if(!sources.length)result.push(text("p",fxText("empty"),"empty"));
+ for(const source of sources){
+  const stateLabel=fxState(source.state);
+  const fetchLabel=fxText(({NEVER:"neverFetched",FETCHING:"fetching",SUCCESS:"success",FAILED:"failed",EMPTY:"emptyFeed",INTERRUPTED:"interrupted"})[source.fetchStatus]||"neverFetched");
+  const metricFields=[["accepted","acceptedCount"],["rejected","rejectedCount"],["queued","queuedCount"],["qualified","qualifiedCount"],["published","publishedCount"]];
+  const actions=[];
+  const fetch=button(fxText("fetchNow"),async()=>{await fxApi(`free-xray/sources/${encodeURIComponent(source.id)}/fetch`,"POST",{});toast(fxText("fetchScheduled"));await fxReload(g);},"primary");
+  fetch.disabled=source.state!=="APPROVED"||!source.collectionEnabled||source.fetchStatus==="FETCHING"||source.nextFetchAt==null||source.nextFetchAt>Date.now();actions.push(fetch);
+  const change=(state,label)=>button(fxText(label),async()=>{if(state==="WITHDRAWN"&&!window.confirm(fxText("withdrawConfirm")))return;await fxApi(`free-xray/sources/${encodeURIComponent(source.id)}/state`,"POST",{state});await fxReload(g);});
+  actions.push(source.state==="APPROVED"?change("PAUSED","pause"):change("APPROVED","approve"),change("WITHDRAWN","withdraw"));
+  result.push(node("article",{className:"fx-source","data-source-id":source.id},[
+   node("div",{className:"fx-source-heading"},[node("div",{},[text("h3",source.name),text("p",source.host,"fx-host")]),text("span",stateLabel,"badge "+source.state)]),
+   node("div",{className:"fx-source-metrics"},metricFields.map(([label,key])=>node("div",{},[text("strong",fxNumber(source[key])),text("span",fxText(label))]))),
+   node("div",{className:"fx-source-times"},[details([[fxText("lastFetch"),fxDate(source.lastFetchAt)],[fxText("lastSuccess"),fxDate(source.lastSuccessAt)],[fxText("nextFetch"),source.nextFetchAt==null?fxText("notScheduled"):source.nextFetchAt<=Date.now()?fxText("due"):fxDate(source.nextFetchAt)],[fxText("status"),fetchLabel]])]),
+   source.fetchErrorCode?text("p",fxText(source.fetchErrorCode),"error"):null,
+   node("div",{className:"fx-toggles"},[fxToggle(source,"collectionEnabled","collection",g),fxToggle(source,"probingEnabled","probing",g),fxToggle(source,"publicationEnabled","publication",g)]),
+   node("details",{className:"fx-permission"},[text("summary",fxText("record")),text("p",source.permissionEvidence)]),
+   node("div",{className:"actions fx-source-actions"},actions),text("p",fxText("fetchNote"),"fine")
+  ]));
+ }
+ return result;
+}
+function freeXraySources(sources,g){
+ const create=form([field(fxText("name"),"name","text","",{required:true,maxLength:100}),field(fxText("url"),"url","url","",{required:true,maxLength:2048,autocomplete:"off",dir:"ltr"}),node("label",{},[fxText("record"),node("textarea",{name:"permissionEvidence",required:true,maxLength:2000})]),field(fxText("ttl"),"ttl","number",60,{required:true,min:20,max:1440})],fxText("submit"),async(data,f)=>{
+  await fxApi("free-xray/sources","POST",{name:data.get("name"),url:data.get("url"),permissionEvidence:data.get("permissionEvidence"),ttlMinutes:Number(data.get("ttl")),publicationEnabled:false});f.reset();await fxReload(g);
+ });
+ return card(fxText("title"),[notice(fxText("publicationNote")),node("div",{id:"fx-source-list",className:"fx-source-list"},fxSourceCards(sources,g)),node("details",{className:"fx-create"},[text("summary",fxText("create")),text("p",fxText("recordNote"),"muted"),create])]);
+}
+
 async function audit(g,offset=0) {
   const page=await api(`audit?offset=${offset}&limit=25`);render([card("تاریخچهٔ عملیات مدیریتی",[table(["عامل","عملیات","شناسهٔ حساب","زمان"],page.items.map(e=>[e.actor,e.action,text("span",e.accountId||"—","ltr"),date(e.atEpochMillis)])),pagination(page.total,offset,25,next=>audit(g,next))])],g);
 }

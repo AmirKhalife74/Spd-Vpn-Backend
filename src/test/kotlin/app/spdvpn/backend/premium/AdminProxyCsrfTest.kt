@@ -83,11 +83,19 @@ class AdminProxyCsrfTest {
         val created = client.adminRequest(HttpMethod.Post, path, payload, cookie, csrf)
         assertEquals(HttpStatusCode.Created, created.status)
         val id = json.parseToJsonElement(created.bodyAsText()).jsonObject["data"]!!.jsonObject["id"]!!.jsonPrimitive.content
+        val fetchPath = "$path/$id/fetch"
+        assertEquals(HttpStatusCode.Unauthorized, client.adminRequest(HttpMethod.Post, fetchPath, "{}").status)
+        assertError(client.adminRequest(HttpMethod.Post, fetchPath, "{}", cookie), 403, "CSRF_INVALID")
+        assertError(client.adminRequest(HttpMethod.Post, fetchPath, "{}", cookie, csrf), 409, "FREE_XRAY_FETCH_NOT_APPROVED")
         val state = "$path/$id/state"
         assertError(client.adminRequest(HttpMethod.Post, state, """{"state":"APPROVED"}""",
             cookie, csrf, "https://foreign.example.test"), 403, "ORIGIN_INVALID")
         assertEquals(HttpStatusCode.OK, client.adminRequest(HttpMethod.Post, state, """{"state":"APPROVED"}""",
             cookie, csrf).status)
+        assertError(client.adminRequest(HttpMethod.Post, fetchPath, "{}", cookie, csrf,
+            "https://foreign.example.test"), 403, "ORIGIN_INVALID")
+        assertEquals(HttpStatusCode.Accepted, client.adminRequest(HttpMethod.Post, fetchPath, "{}", cookie, csrf).status)
+        assertError(client.adminRequest(HttpMethod.Post, fetchPath, "{}", cookie, csrf), 429, "FREE_XRAY_FETCH_BUSY")
         val response = client.adminRequest(HttpMethod.Get, path, cookie = cookie).bodyAsText()
         assertContains(response, "APPROVED")
         assertFalse(response.contains("redacted-fixture"))

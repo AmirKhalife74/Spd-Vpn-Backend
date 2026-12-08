@@ -47,8 +47,8 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     head(APK_DOWNLOAD_PATH) { call.downloadAndroidApk(runtime.apks, head = true) }
     get("/admin") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/") { call.respondAsset("index.html", ContentType.Text.Html) }
-    get("/admin/app.js") { call.respondAsset("app.js", ContentType.Application.JavaScript) }
-    get("/admin/styles.css") { call.respondAsset("styles.css", ContentType.Text.CSS) }
+    get("/admin/app.js") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("app.js", ContentType.Application.JavaScript) }
+    get("/admin/styles.css") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("styles.css", ContentType.Text.CSS) }
     route("/admin/api") {
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
         get("/free-xray/sources") {
@@ -83,6 +83,14 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
                         throw PremiumProblem(400, "FREE_XRAY_SOURCE_INVALID", "Invalid Free Xray source")
                     }
                     call.respond(HttpStatusCode.Created, ApiResponse(data = FreeXraySourceCreated(id)))
+                }
+                post("/{id}/fetch") {
+                    val actor = call.admin(true).username
+                    val result = freeXray.fetchNow(call.parameters["id"].orEmpty(), actor)
+                    if (result != "SCHEDULED") throw PremiumProblem(
+                        if (result == "MISSING") 404 else if (result == "NOT_DUE" || result == "BUSY") 429 else 409,
+                        "FREE_XRAY_FETCH_$result", "Fetch request is not currently eligible")
+                    call.respond(HttpStatusCode.Accepted, ApiResponse(data = mapOf("scheduled" to true)))
                 }
                 post("/{id}/processing") {
                     val actor = call.admin(true).username

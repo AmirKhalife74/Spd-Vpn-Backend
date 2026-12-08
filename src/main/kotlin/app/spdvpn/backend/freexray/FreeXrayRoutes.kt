@@ -36,6 +36,11 @@ class FreeXrayRuntime private constructor(
         if (probeConfig == null) emptyList() else catalog.published(System.currentTimeMillis())
     }
 
+    suspend fun fetchNow(id: String, actor: String): String = withContext(Dispatchers.IO) {
+        val status = catalog.fetchRequestStatus(id, System.currentTimeMillis())
+        if (status != "READY") status else if (collector.request(id, actor)) "SCHEDULED" else "BUSY"
+    }
+
     suspend fun create(draft: FreeXraySourceDraft, actor: String): String = withContext(Dispatchers.IO) {
         fetcher.validate(draft.url)
         catalog.create(draft, actor, System.currentTimeMillis())

@@ -4,6 +4,7 @@
   "scripts": {
     "check": "node --check src/main/resources/admin/app.js",
     "test": "node --test scripts/admin-api-test.mjs",
+    "test:free-xray-ui": "node scripts/free-xray-admin-browser-test.mjs",
     "test:browser": "node scripts/admin-browser-test.mjs"
   },
   "devDependencies": {

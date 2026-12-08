@@ -4,13 +4,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.channels.Channel
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Dns
 import org.slf4j.LoggerFactory
 import okhttp3.OkHttpClient
@@ -52,25 +54,41 @@ class FreeXrayCollector(
     private val sweepLock = Mutex()
     private val logger = LoggerFactory.getLogger(FreeXrayCollector::class.java)
 
+    private data class Request(val id: String, val actor: String)
+    private val requests = Channel<Request>(25)
+    private val pending = ConcurrentHashMap.newKeySet<String>()
+
+    fun request(id: String, actor: String): Boolean {
+        if (!pending.add(id)) return false
+        if (requests.trySend(Request(id, actor)).isSuccess) return true
+        pending.remove(id)
+        return false
+    }
+
     fun start(scope: CoroutineScope) = scope.launch {
         while (isActive) {
-            val minutes = try {
+            try {
                 collect()
-                withContext(Dispatchers.IO) { catalog.settings().collectionIntervalMinutes }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 logger.warn("Free Xray collection sweep failed")
-                15
             }
-            delay(minutes * 60_000L)
+            // Poll settings and approval changes promptly; persisted due times prevent over-polling feeds.
+            val request = withTimeoutOrNull(30_000L) { requests.receive() }
+            if (request != null) try { collect(request.id, request.actor) }
+            catch (error: Exception) {
+                if (error is CancellationException) throw error
+                logger.warn("Free Xray manual collection failed")
+            } finally { pending.remove(request.id) }
         }
     }
 
-    suspend fun collect() = sweepLock.withLock {
+    suspend fun collect(sourceId: String? = null, actor: String = "collector") = sweepLock.withLock {
         withContext(Dispatchers.IO) {
             val settings = catalog.settings()
             val coroutine = currentCoroutineContext()
-            for (source in catalog.approved()) {
+            for (source in catalog.approved().filter { sourceId == null || it.id == sourceId }) {
+                if (!catalog.beginFetch(source, now(), actor)) continue
                 coroutine.ensureActive()
                 val runId = UUID.randomUUID().toString()
                 val batch = ArrayList<RealityProfile>(128)
@@ -87,10 +105,20 @@ class FreeXrayCollector(
                     }
                     coroutine.ensureActive()
                     if (batch.isNotEmpty()) catalog.stage(source, runId, batch, now())
-                    catalog.finish(source, runId, rejected, now())
+                    val updated = catalog.finish(source, runId, rejected, now())
+                    logger.info("Free Xray fetch source={} result={}", source.id, if (updated) "SUCCESS" else "EMPTY_OR_SUPERSEDED")
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
-                    catalog.failure(source, now())
+                    val code = when (error) {
+                        is SubscriptionHttpFailure -> "FETCH_HTTP_${error.status}"
+                        is java.net.UnknownHostException -> "FETCH_DNS_FAILED"
+                        is javax.net.ssl.SSLException -> "FETCH_TLS_FAILED"
+                        is java.io.InterruptedIOException -> "FETCH_TIMEOUT"
+                        is IllegalArgumentException -> "FETCH_REJECTED"
+                        else -> "FETCH_FAILED"
+                    }
+                    catalog.failure(source, now(), errorCode = code)
+                    logger.warn("Free Xray fetch source={} result={}", source.id, code)
                 } finally {
                     catalog.discardStage(runId)
                 }
@@ -99,6 +127,8 @@ class FreeXrayCollector(
         }
     }
 }
+
+internal class SubscriptionHttpFailure(val status: Int) : java.io.IOException("Subscription HTTP response rejected")
 
 internal class ApprovedSubscriptionFetcher(private val hosts: Set<String>) {
     private val http = OkHttpClient.Builder()
@@ -127,7 +157,7 @@ internal class ApprovedSubscriptionFetcher(private val hosts: Set<String>) {
     fun fetch(url: String, consume: (InputStream) -> Unit) {
         validate(url)
         http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            require(response.code == 200)
+            if (response.code != 200) throw SubscriptionHttpFailure(response.code)
             requireNotNull(response.body).byteStream().use(consume)
         }
     }

@@ -28,6 +28,8 @@ data class FreeXraySourceView(
     val lastFetchAt: Long?, val lastSuccessAt: Long?, val rejectedCount: Int, val activeProfiles: Int,
     val publicationEnabled: Boolean = true,
     val collectionEnabled: Boolean = true, val probingEnabled: Boolean = true,
+    val acceptedCount: Int = 0, val queuedCount: Int = 0, val qualifiedCount: Int = 0, val publishedCount: Int = 0,
+    val nextFetchAt: Long? = null, val fetchStatus: String = "NEVER", val fetchErrorCode: String? = null,
 )
 
 internal data class FreeXrayCandidate(
@@ -57,7 +59,7 @@ class FreeXrayCatalog(
         tx { db ->
             val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
             val applicationId = db.rows("PRAGMA application_id") { it.getInt(1) }.single()
-            require((version == 0 && applicationId == 0) || (version in 1..6 && applicationId == APPLICATION_ID))
+            require((version == 0 && applicationId == 0) || (version in 1..7 && applicationId == APPLICATION_ID))
             if (version == 0) require(db.rows("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") {
                 it.getInt(1)
             }.single() == 0)
@@ -70,6 +72,7 @@ class FreeXrayCatalog(
             if (version < 4) db.migrate("004_probe_country.sql", 4)
             if (version < 5) db.migrate("005_source_publication.sql", 5)
             if (version < 6) db.migrate("006_source_processing.sql", 6)
+            if (version < 7) db.migrate("007_collection_status.sql", 7)
             db.update("DELETE FROM collection_stage WHERE staged_at<?", System.currentTimeMillis() - 5 * 60_000L)
         }
     }
@@ -121,17 +124,66 @@ class FreeXrayCatalog(
         true
     }
 
+    fun fetchRequestStatus(id: String, now: Long): String = tx { db ->
+        val row = db.rows("SELECT state,collection_enabled,last_fetch_at FROM sources WHERE id=?", id) {
+            Triple(it.getString(1), it.getInt(2), it.nullLong("last_fetch_at"))
+        }.singleOrNull() ?: return@tx "MISSING"
+        when {
+            row.first != "APPROVED" -> "NOT_APPROVED"
+            row.second != 1 -> "DISABLED"
+            row.third != null && now < row.third!! + db.readSettings().collectionIntervalMinutes * 60_000L -> "NOT_DUE"
+            else -> "READY"
+        }
+    }
+
+    internal fun beginFetch(source: ApprovedSource, now: Long, actor: String): Boolean = tx { db ->
+        val cutoff = now - db.readSettings().collectionIntervalMinutes * 60_000L
+        val changed = db.update("""UPDATE sources SET last_fetch_at=?,fetch_status='FETCHING',fetch_error_code=NULL
+            WHERE id=? AND state='APPROVED' AND collection_enabled=1 AND approval_epoch=?
+            AND (last_fetch_at IS NULL OR last_fetch_at<=?)""", now, source.id, source.epoch, cutoff)
+        if (changed > 0) db.audit(source.id, actor, "FETCH_STARTED", now)
+        changed > 0
+    }
+
     fun sources(now: Long): List<FreeXraySourceView> = tx { db ->
+        val settings = db.readSettings()
+        val metrics = db.rows("""
+            SELECT p.source_id,
+             sum(CASE WHEN q.revision=p.revision AND q.next_due<=? AND q.lease_until<=? AND s.probing_enabled=1 THEN 1 ELSE 0 END) queued,
+             sum(CASE WHEN h.revision=p.revision AND h.valid_until>? AND h.score>0 AND h.latency_ms BETWEEN 1 AND ?
+               AND h.bytes_per_second>=? AND h.successful_samples=3 THEN 1 ELSE 0 END) qualified
+            FROM source_profiles p JOIN sources s ON s.id=p.source_id
+            LEFT JOIN candidate_queue q ON q.source_id=p.source_id AND q.endpoint_id=p.endpoint_id
+            LEFT JOIN probe_health h ON h.source_id=p.source_id AND h.endpoint_id=p.endpoint_id
+            WHERE s.state='APPROVED' AND p.present=1 AND p.expires_at>?
+            AND NOT EXISTS (SELECT 1 FROM source_profiles other JOIN sources owner ON owner.id=other.source_id
+              WHERE other.endpoint_id=p.endpoint_id AND other.present=1 AND other.expires_at>?
+              AND owner.state='APPROVED' AND other.content_fingerprint<>p.content_fingerprint)
+            GROUP BY p.source_id
+        """.trimIndent(), now, now, now, settings.maxLatencyMs, settings.minDownloadBytesPerSecond, now, now) {
+            it.getString(1) to (it.getInt(2) to it.getInt(3))
+        }.toMap()
+        val published = diverseFreeShortlist(db.eligibleRows(now, limit=500, publication=settings).map {
+            candidate(it) to it.score
+        }).groupingBy { it.first.sourceId }.eachCount()
         db.rows("""
             SELECT s.*, (SELECT count(*) FROM source_profiles p WHERE p.source_id=s.id AND p.present=1 AND p.expires_at>?) AS active
             FROM sources s WHERE s.state <> 'WITHDRAWN' ORDER BY s.name,s.id
         """.trimIndent(), now) {
             val id = it.getString("id")
+            val active = it.getString("state") == "APPROVED" && it.getInt("collection_enabled") == 1
+            val last = it.nullLong("last_fetch_at")
+            val status = it.getString("fetch_status").let { value ->
+                if (value == "FETCHING" && last != null && now-last>60_000) "INTERRUPTED" else value
+            }
             FreeXraySourceView(id, it.getString("name"), SourceState.valueOf(it.getString("state")),
                 java.net.URI(open(it.getString("url_secret"), id)).host,
                 open(it.getString("permission_evidence"), "$id:evidence"),
-                it.nullLong("last_fetch_at"), it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"), it.getInt("publication_enabled") == 1,
-                it.getInt("collection_enabled") == 1, it.getInt("probing_enabled") == 1)
+                last, it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"),
+                it.getInt("publication_enabled") == 1, it.getInt("collection_enabled") == 1, it.getInt("probing_enabled") == 1,
+                it.getInt("accepted_count"), metrics[id]?.first ?: 0, metrics[id]?.second ?: 0, published[id] ?: 0,
+                if (active) last?.plus(settings.collectionIntervalMinutes*60_000L) ?: now else null,
+                status, it.getString("fetch_error_code"))
         }
     }
 
@@ -142,11 +194,11 @@ class FreeXrayCatalog(
         }
     }
 
-    internal fun failure(source: ApprovedSource, now: Long, rejected: Int? = null) = tx { db ->
+    internal fun failure(source: ApprovedSource, now: Long, rejected: Int? = null, errorCode: String = "FETCH_FAILED") = tx { db ->
         db.update("""
-            UPDATE sources SET last_fetch_at=?, rejected_count=CASE WHEN ?<0 THEN rejected_count ELSE ? END
+            UPDATE sources SET last_fetch_at=?, fetch_status='FAILED',fetch_error_code=?, rejected_count=CASE WHEN ?<0 THEN rejected_count ELSE ? END
             WHERE id=? AND state='APPROVED' AND approval_epoch=?
-        """.trimIndent(), now, rejected ?: -1, rejected ?: -1, source.id, source.epoch)
+        """.trimIndent(), now, errorCode, rejected ?: -1, rejected ?: -1, source.id, source.epoch)
     }
 
     fun settings(): FreeXraySettings = tx { it.readSettings() }
@@ -192,15 +244,15 @@ class FreeXrayCatalog(
         """.trimIndent(), runId, source.id) { it.getInt(1) to it.getInt(2) }.single()
         if (staged.first == 0) {
             db.update("""
-                UPDATE sources SET last_fetch_at=?,rejected_count=?
+                UPDATE sources SET last_fetch_at=?,fetch_status='EMPTY',fetch_error_code='NO_VALID_PROFILES',accepted_count=0,rejected_count=?
                 WHERE id=? AND state='APPROVED' AND approval_epoch=?
             """.trimIndent(), now, rejected + staged.second, source.id, source.epoch)
             return@tx false
         }
         val updated = db.update("""
-            UPDATE sources SET last_fetch_at=?,last_success_at=?,rejected_count=?
+            UPDATE sources SET last_fetch_at=?,last_success_at=?,fetch_status='SUCCESS',fetch_error_code=NULL,accepted_count=?,rejected_count=?
             WHERE id=? AND state='APPROVED' AND approval_epoch=?
-        """.trimIndent(), now, now, rejected + staged.second, source.id, source.epoch)
+        """.trimIndent(), now, now, staged.first, rejected + staged.second, source.id, source.epoch)
         if (updated == 0) return@tx false
         db.update("""
             INSERT INTO source_profiles(source_id,endpoint_id,revision,content_fingerprint,profile_secret,expires_at,present)

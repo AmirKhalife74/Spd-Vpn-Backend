@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
+import { File } from "node:buffer";
 
 // Exercise the shipped API helper, without DOM startup, production sessions or network writes.
 const source = await readFile(new URL("../src/main/resources/admin/app.js", import.meta.url), "utf8");
@@ -9,7 +10,7 @@ const startup = source.indexOf('$("login-form").addEventListener');
 assert.ok(startup > 0);
 function panel(fetch) {
   const hidden = new Map([["login", true], ["workspace", false]]);
-  const context = vm.createContext({ fetch, AbortSignal, clearTimeout, Intl, document: {
+  const context = vm.createContext({ fetch, File, AbortSignal, clearTimeout, Intl, document: {
     getElementById: id => ({ classList: {
       add: name => { if (name === "hidden") hidden.set(id, true); },
       remove: name => { if (name === "hidden") hidden.set(id, false); },

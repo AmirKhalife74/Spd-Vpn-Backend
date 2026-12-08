@@ -71,7 +71,7 @@ class FreeXrayPhaseOneTest {
         collector.collect()
         assertEquals(1L, record(path).revision)
         payload = link.replace(user, secondUser)
-        now++
+        now += 15 * 60_000
         collector.collect()
         val second = record(path)
         assertEquals(first.endpoint, second.endpoint)
@@ -88,6 +88,44 @@ class FreeXrayPhaseOneTest {
         assertTrue(catalog.approved().isEmpty())
         assertFalse(record(path).present)
         assertFails { catalog.transition(id, SourceState.APPROVED, "test-admin", now) }
+    }
+
+    @Test fun collectionWakeupHonorsApprovalPersistentDueTimesAndIndependentSwitches(): Unit = runBlocking {
+        val path = Files.createTempDirectory("spd-schedule").resolve("catalog.sqlite")
+        val key = ByteArray(32) { 4 }
+        val catalog = FreeXrayCatalog(path, key, json)
+        val id = catalog.create(draft, "admin", 0)
+        var now = 100L
+        var calls = 0
+        val fetch: (String) -> ByteArray = { calls++; link.toByteArray() }
+        val collector = FreeXrayCollector(catalog, fetch, { now })
+        collector.collect()
+        assertEquals("NOT_APPROVED", catalog.fetchRequestStatus(id, now))
+        catalog.transition(id, SourceState.APPROVED, "admin", now)
+        catalog.setPublication(id, false, "admin", now)
+        assertEquals("READY", catalog.fetchRequestStatus(id, now))
+        collector.collect(id, "admin")
+        val view = catalog.sources(now).single()
+        assertEquals("SUCCESS", view.fetchStatus)
+        assertEquals(1, view.acceptedCount)
+        assertEquals(1, view.queuedCount)
+        assertEquals(0, view.publishedCount)
+        assertFalse(view.publicationEnabled)
+        assertEquals("NOT_DUE", catalog.fetchRequestStatus(id, now))
+        // Restarting the process or requesting a manual fetch cannot bypass the feed interval.
+        FreeXrayCollector(FreeXrayCatalog(path, key, json), fetch, { now }).collect(id, "admin")
+        assertEquals(1, calls)
+        now += 15 * 60_000
+        assertEquals("READY", catalog.fetchRequestStatus(id, now))
+        catalog.setProcessing(id, false, true, "admin", now)
+        collector.collect(id, "admin")
+        assertEquals("DISABLED", catalog.fetchRequestStatus(id, now))
+        assertEquals(1, calls)
+        catalog.setProcessing(id, true, true, "admin", now)
+        collector.collect(id, "admin")
+        assertEquals(2, calls)
+        assertFalse(catalog.sources(now).single().publicationEnabled)
+        assertEquals(draft.permissionEvidence, catalog.sources(now).single().permissionEvidence)
     }
 
     @Test fun deduplicatesSourcesAndHoldsConflictingCredentials() {

@@ -1,0 +1,49 @@
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import http from 'node:http';
+
+// Deterministic UI contract test. No production credentials, subscriptions or network requests.
+const root = new URL('../src/main/resources/admin/', import.meta.url);
+const app = await readFile(new URL('app.js', root), 'utf8');
+const css = await readFile(new URL('styles.css', root), 'utf8');
+const sources = [
+ {id:'approved',name:'Approved test source',host:'feeds.example.org',state:'APPROVED',collectionEnabled:true,probingEnabled:true,publicationEnabled:false,fetchStatus:'NEVER',nextFetchAt:0,permissionEvidence:'Original permission review record',acceptedCount:0,rejectedCount:0,queuedCount:0,qualifiedCount:0,publishedCount:0},
+ {id:'pending',name:'Pending source with a long wrapping name',host:'another-feed.example.org',state:'PENDING',collectionEnabled:true,probingEnabled:true,publicationEnabled:false,fetchStatus:'NEVER',nextFetchAt:null,permissionEvidence:'Pending review',acceptedCount:0},
+];
+const writes=[];
+const server=http.createServer(async(req,res)=>{
+ res.setHeader('Content-Type','application/json');
+ const send=data=>res.end(JSON.stringify({success:true,data}));
+ if(req.url==='/admin/app.js'){res.setHeader('Content-Type','text/javascript');return res.end(app.slice(0,app.indexOf('$("login-form").addEventListener')));}
+ if(req.url==='/admin/styles.css'){res.setHeader('Content-Type','text/css');return res.end(css);}
+ if(req.url==='/admin/api/free-xray/sources/approved/fetch'){writes.push(req.method);res.statusCode=202;return send({status:'SCHEDULED'});}
+ if(req.url==='/admin/api/free-xray/sources')return send({enabled:true,sources});
+ if(req.url==='/admin/api/free')return send({status:'STALE',serverCount:7,source:{stale:true}});
+ if(req.url==='/admin/api/free-xray/settings')return send({maxFeedBytes:8388608,maxFeedRows:30000,collectionIntervalMinutes:60,probeConcurrency:2,probesPerSweep:8,newProbesPerSweep:2,maxLatencyMs:5000,minDownloadBytesPerSecond:32768});
+ res.setHeader('Content-Type','text/html');res.end('<!doctype html><html dir="rtl"><link rel="stylesheet" href="/admin/styles.css"><body><div id="toast" class="hidden"></div><h1 id="page-title"></h1><main id="content"></main><script src="/admin/app.js"></script></body></html>');
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({headless:true,...(process.env.SPD_BROWSER_EXECUTABLE?{executablePath:process.env.SPD_BROWSER_EXECUTABLE}:{})});
+const folder=process.env.SPD_SCREENSHOTS_DIR||'/tmp/spd-free-xray-admin-screenshots';await mkdir(folder,{recursive:true});
+try{
+ const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(`http://127.0.0.1:${server.address().port}/`);
+ await page.evaluate(async()=>{currentPage='free';generation=1;csrf='test-only';await free(1);});
+ for(const width of [375,1440])for(const language of ['fa','en']){
+  await page.setViewportSize({width,height:1100});
+  await page.evaluate(async lang=>{fxLanguage=lang;await free(1);},language);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${language} ${width} horizontal overflow`);
+  assert.equal(await page.locator('[role="switch"]').count(),6);
+  assert.equal(await page.locator('[data-source-id="pending"] button.primary').isDisabled(),true);
+  assert.equal(await page.locator('[data-source-id="approved"] button.primary').isEnabled(),true);
+  await page.screenshot({path:`${folder}/${language}-${width}.png`,fullPage:true});
+ }
+ await page.locator('[data-source-id="approved"] button.primary').click();
+ assert.deepEqual(writes,['POST']);
+ assert.equal(await page.locator('[data-source-id="approved"] details p').textContent(),'Original permission review record');
+ assert.deepEqual(errors,[]);
+ // The translation catalog must cover identical keys in both languages.
+ assert.deepEqual(await page.evaluate(()=>Object.keys(fxCopy.fa).sort()),await page.evaluate(()=>Object.keys(fxCopy.en).sort()));
+ console.log('Free Xray admin: bilingual desktop/mobile layouts, approval gates, independent controls and manual fetch passed.');
+}finally{await browser.close();await new Promise(r=>server.close(r));}
