@@ -321,6 +321,12 @@ function freeXraySources(sources,g) {
       source.lastSuccessAt?date(source.lastSuccessAt):"—",fa.format(source.activeProfiles),fa.format(source.rejectedCount),
       node("div",{className:"actions"},[
         source.state==="APPROVED"?change("توقف","PAUSED"):change("تأیید","APPROVED"),
+        button(source.collectionEnabled ? "Pause collection" : "Enable collection",async()=>{
+          await api(`free-xray/sources/${encodeURIComponent(source.id)}/processing`,"POST",{collectionEnabled:!source.collectionEnabled,probingEnabled:source.probingEnabled});await free(g);
+        }),
+        button(source.probingEnabled ? "Pause probing" : "Enable probing",async()=>{
+          await api(`free-xray/sources/${encodeURIComponent(source.id)}/processing`,"POST",{collectionEnabled:source.collectionEnabled,probingEnabled:!source.probingEnabled});await free(g);
+        }),
         button(source.publicationEnabled ? "Pause publication" : "Enable publication",async()=>{
           if(!source.publicationEnabled && source.state!=="APPROVED") {toast("Approve collection and verify redistribution permission first",true);return;}
           await api(`free-xray/sources/${encodeURIComponent(source.id)}/publication`,"POST",{enabled:!source.publicationEnabled});

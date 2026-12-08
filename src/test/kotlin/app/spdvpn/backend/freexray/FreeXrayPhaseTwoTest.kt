@@ -32,6 +32,25 @@ class FreeXrayPhaseTwoTest {
         "1234", "xtls-rprx-vision", "")
     private val success = ProbeOutcome.Passed(ProbeMetrics(250, 256_000, 3, "JP"), "1.1.1.1")
 
+    @Test fun stoppingCollectionDoesNotStopProbingAndStoppingProbingDoesNotRevokeFreshPublication() {
+        val catalog = catalog()
+        val source = seed(catalog)
+        val candidate = catalog.candidates(10).single()
+        catalog.recordProbe(candidate, 11, 12, success)
+        catalog.setProcessing(source.id, false, true, "fixture-admin", 13)
+        assertTrue(catalog.approved().isEmpty())
+        assertEquals(1, catalog.candidates(14).size)
+        assertEquals(1, catalog.published(14).size)
+        catalog.setProcessing(source.id, true, false, "fixture-admin", 15)
+        assertEquals(1, catalog.approved().size)
+        assertTrue(catalog.candidates(16).isEmpty())
+        assertEquals(1, catalog.published(16).size)
+        assertTrue(catalog.published(12 + HEALTH_TTL_MS).isEmpty())
+        catalog.recordProbe(candidate, 17, 18, success)
+        catalog.setPublication(source.id, false, "fixture-admin", 19)
+        assertTrue(catalog.published(20).isEmpty())
+    }
+
     @Test fun publicationIsIndependentFromCollectionAndRechecks() {
         val catalog = catalog()
         val source = seed(catalog)
@@ -92,6 +111,8 @@ class FreeXrayPhaseTwoTest {
                 it.execute("DROP INDEX source_profiles_endpoint")
                 it.execute("DROP TABLE probe_health")
                 it.execute("ALTER TABLE sources DROP COLUMN publication_enabled")
+                it.execute("ALTER TABLE sources DROP COLUMN collection_enabled")
+                it.execute("ALTER TABLE sources DROP COLUMN probing_enabled")
                 it.execute("PRAGMA user_version=1")
             }
         }

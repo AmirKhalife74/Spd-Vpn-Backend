@@ -84,6 +84,18 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
                     }
                     call.respond(HttpStatusCode.Created, ApiResponse(data = FreeXraySourceCreated(id)))
                 }
+                post("/{id}/processing") {
+                    val actor = call.admin(true).username
+                    val flags = call.smallBody<FreeXrayProcessing>(json)
+                    val changed = try {
+                        operationsIO { freeXray.catalog.setProcessing(call.parameters["id"].orEmpty(),
+                            flags.collectionEnabled, flags.probingEnabled, actor, System.currentTimeMillis()) }
+                    } catch (_: IllegalArgumentException) {
+                        throw PremiumProblem(409, "FREE_XRAY_PROCESSING_INVALID", "Source unavailable")
+                    }
+                    if (!changed) throw PremiumProblem(404, "FREE_XRAY_SOURCE_MISSING", "Free Xray source unavailable")
+                    call.respond(ApiResponse(data = FreeXraySourceUpdated()))
+                }
                 post("/{id}/publication") {
                     val actor = call.admin(true).username
                     val enabled = call.smallBody<FreeXrayPublication>(json).enabled

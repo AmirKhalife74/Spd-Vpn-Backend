@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @Serializable
-data class FreeXraySourceDraft(val name: String, val url: String, val permissionEvidence: String, val ttlMinutes: Int = 60, val publicationEnabled: Boolean = true)
+data class FreeXraySourceDraft(val name: String, val url: String, val permissionEvidence: String, val ttlMinutes: Int = 60, val publicationEnabled: Boolean = true, val collectionEnabled: Boolean = true, val probingEnabled: Boolean = true)
 
 @Serializable
 enum class SourceState { PENDING, APPROVED, PAUSED, WITHDRAWN }
@@ -27,6 +27,7 @@ data class FreeXraySourceView(
     val permissionEvidence: String,
     val lastFetchAt: Long?, val lastSuccessAt: Long?, val rejectedCount: Int, val activeProfiles: Int,
     val publicationEnabled: Boolean = true,
+    val collectionEnabled: Boolean = true, val probingEnabled: Boolean = true,
 )
 
 internal data class FreeXrayCandidate(
@@ -56,7 +57,7 @@ class FreeXrayCatalog(
         tx { db ->
             val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
             val applicationId = db.rows("PRAGMA application_id") { it.getInt(1) }.single()
-            require((version == 0 && applicationId == 0) || (version in 1..5 && applicationId == APPLICATION_ID))
+            require((version == 0 && applicationId == 0) || (version in 1..6 && applicationId == APPLICATION_ID))
             if (version == 0) require(db.rows("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") {
                 it.getInt(1)
             }.single() == 0)
@@ -68,6 +69,7 @@ class FreeXrayCatalog(
             if (version < 3) db.migrate("003_streaming_queue.sql", 3)
             if (version < 4) db.migrate("004_probe_country.sql", 4)
             if (version < 5) db.migrate("005_source_publication.sql", 5)
+            if (version < 6) db.migrate("006_source_processing.sql", 6)
             db.update("DELETE FROM collection_stage WHERE staged_at<?", System.currentTimeMillis() - 5 * 60_000L)
         }
     }
@@ -79,8 +81,8 @@ class FreeXrayCatalog(
         return tx { db ->
             require(db.rows("SELECT count(*) FROM sources WHERE state <> 'WITHDRAWN'") { it.getInt(1) }.single() < 25)
             val id = UUID.randomUUID().toString()
-            db.update("INSERT INTO sources(id,name,url_secret,permission_evidence,state,ttl_ms,publication_enabled) VALUES(?,?,?,?,'PENDING',?,?)",
-                id, draft.name.trim(), seal(draft.url, id), seal(draft.permissionEvidence, "$id:evidence"), draft.ttlMinutes * 60_000L, if (draft.publicationEnabled) 1 else 0)
+            db.update("INSERT INTO sources(id,name,url_secret,permission_evidence,state,ttl_ms,publication_enabled,collection_enabled,probing_enabled) VALUES(?,?,?,?,'PENDING',?,?,?,?)",
+                id, draft.name.trim(), seal(draft.url, id), seal(draft.permissionEvidence, "$id:evidence"), draft.ttlMinutes * 60_000L, if (draft.publicationEnabled) 1 else 0, if (draft.collectionEnabled) 1 else 0, if (draft.probingEnabled) 1 else 0)
             db.audit(id, actor, "CREATE", now)
             id
         }
@@ -95,6 +97,18 @@ class FreeXrayCatalog(
         db.update("UPDATE sources SET state=?, approval_epoch=approval_epoch+1 WHERE id=?", state.name, id)
         db.update("UPDATE source_profiles SET present=0,profile_secret='' WHERE source_id=?", id)
         db.audit(id, actor, state.name, now)
+        true
+    }
+
+    fun setProcessing(id: String, collection: Boolean, probing: Boolean, actor: String, now: Long): Boolean = tx { db ->
+        val state = db.rows("SELECT state FROM sources WHERE id=?", id) { SourceState.valueOf(it.getString(1)) }
+            .singleOrNull() ?: return@tx false
+        require(state != SourceState.WITHDRAWN)
+        val collect = if (collection) 1 else 0
+        db.update("""UPDATE sources SET collection_enabled=?,probing_enabled=?,
+            approval_epoch=approval_epoch+CASE WHEN collection_enabled<>? THEN 1 ELSE 0 END WHERE id=?""",
+            collect, if (probing) 1 else 0, collect, id)
+        db.audit(id, actor, "PROCESSING_COLLECTION_${collection}_PROBING_${probing}", now)
         true
     }
 
@@ -116,12 +130,13 @@ class FreeXrayCatalog(
             FreeXraySourceView(id, it.getString("name"), SourceState.valueOf(it.getString("state")),
                 java.net.URI(open(it.getString("url_secret"), id)).host,
                 open(it.getString("permission_evidence"), "$id:evidence"),
-                it.nullLong("last_fetch_at"), it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"), it.getInt("publication_enabled") == 1)
+                it.nullLong("last_fetch_at"), it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"), it.getInt("publication_enabled") == 1,
+                it.getInt("collection_enabled") == 1, it.getInt("probing_enabled") == 1)
         }
     }
 
     internal fun approved(): List<ApprovedSource> = tx { db ->
-        db.rows("SELECT id,url_secret,approval_epoch,ttl_ms FROM sources WHERE state='APPROVED' ORDER BY id") {
+        db.rows("SELECT id,url_secret,approval_epoch,ttl_ms FROM sources WHERE state='APPROVED' AND collection_enabled=1 ORDER BY id") {
             val id = it.getString(1)
             ApprovedSource(id, open(it.getString(2), id), it.getLong(3), it.getLong(4))
         }
@@ -357,7 +372,7 @@ class FreeXrayCatalog(
                 LEFT JOIN probe_health h ON h.source_id=p.source_id AND h.endpoint_id=p.endpoint_id AND h.revision=p.revision
                 LEFT JOIN candidate_queue q ON q.source_id=p.source_id AND q.endpoint_id=p.endpoint_id
                 WHERE s.state='APPROVED' AND p.present=1 AND p.expires_at>?
-                  ${if (publication != null) "AND s.publication_enabled=1" else ""}
+                  ${if (publication != null) "AND s.publication_enabled=1" else "AND s.probing_enabled=1"}
                   AND NOT EXISTS (
                       SELECT 1 FROM source_profiles other JOIN sources owner ON owner.id=other.source_id
                       WHERE other.endpoint_id=p.endpoint_id AND other.present=1 AND other.expires_at>?
