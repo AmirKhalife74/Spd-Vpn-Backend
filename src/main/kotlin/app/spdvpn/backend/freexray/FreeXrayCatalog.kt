@@ -407,7 +407,7 @@ class FreeXrayCatalog(
             else -> ""
         }
         val ordering = when {
-            queue -> "previously_healthy DESC,next_due ASC,endpoint_id,source_id"
+            queue -> "previously_healthy DESC,source_activity_at ASC,next_due ASC,endpoint_id,source_id"
             publication != null -> "score DESC,endpoint_id,source_id"
             else -> "expires_at DESC,source_id"
         }
@@ -431,7 +431,16 @@ class FreeXrayCatalog(
                         AND owner.state='APPROVED' AND other.content_fingerprint<>p.content_fingerprint
                   ) $extra
             )
-            SELECT * FROM eligible $selection ORDER BY $ordering LIMIT ?
+            ${if (queue) """,
+            source_activity AS (
+                SELECT activity_source,max(activity_at) last_activity FROM (
+                    SELECT source_id activity_source,checked_at activity_at FROM probe_health
+                    UNION ALL SELECT source_id,lease_until-120000 FROM candidate_queue WHERE lease_until>0
+                ) GROUP BY activity_source
+            )
+            SELECT eligible.*,coalesce(source_activity.last_activity,0) source_activity_at
+            FROM eligible LEFT JOIN source_activity ON source_activity.activity_source=eligible.source_id
+            """ else "SELECT * FROM eligible"} $selection ORDER BY $ordering LIMIT ?
         """.trimIndent(), *args.toTypedArray()) {
             CandidateRow(it.getString(1), it.getString(2), it.getLong(3), it.getLong(4), it.getString(5),
                 it.nullLong("checked_at"), it.getLong("valid_until"), it.getInt("score"),

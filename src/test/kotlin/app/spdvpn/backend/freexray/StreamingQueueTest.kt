@@ -91,6 +91,24 @@ class StreamingQueueTest {
         assertEquals(newProfile.host, newcomer.profile.host)
     }
 
+    @Test fun laterFeedIsNotStarvedByAnEarlierLargeFeedAcrossRestart() {
+        val database = Files.createTempDirectory("xray-fair-queue").resolve("catalog.sqlite")
+        val catalog = FreeXrayCatalog(database, storageKey, json)
+        val first = approve(catalog)
+        val second = approve(catalog)
+        val sources = catalog.approved().associateBy { it.id }
+        catalog.apply(sources.getValue(first), VlessSubscriptionParser.parse((1..30).joinToString("\n") { row(it) }.toByteArray()), 10)
+        catalog.apply(sources.getValue(second), VlessSubscriptionParser.parse(row(100).toByteArray()), 11)
+        val batch = catalog.claimCandidates(20, 2, newcomers = true)
+        assertTrue(batch.all { it.sourceId == first })
+        val reopened = FreeXrayCatalog(database, storageKey, json)
+        val later = reopened.claimCandidates(21, 1, newcomers = true).single()
+        assertEquals(second, later.sourceId)
+        batch.forEach { reopened.recordProbe(it, 20, 22, ProbeOutcome.Failed("PROXIED_DNS")) }
+        reopened.recordProbe(later, 21, 23, ProbeOutcome.Failed("PROXIED_DNS"))
+        assertEquals(first, reopened.claimCandidates(24, 1, newcomers = true).single().sourceId)
+    }
+
     @Test fun savesSettingsAndImmediatelyAppliesStricterPublicationThreshold() {
         val database = Files.createTempDirectory("xray-settings").resolve("catalog.sqlite")
         val catalog = FreeXrayCatalog(database, storageKey, json)
