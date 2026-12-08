@@ -169,3 +169,5 @@ Health persistence is independent from the VPN Gate catalog. Entries that remain
 The v2 catalog is empty by default. See [collector setup](docs/free-xray-phase-1.md) and [prober setup](docs/free-xray-phase-2.md). Use an independent local SQLite catalog, an independently generated catalog encryption key, approved source hosts, a pinned compatible Xray core, and HTTPS benchmark endpoints you control. An optional `X-SPD-Exit-Country` ISO country code from the HTTPS benchmark is published only when the stability samples agree. Source approval, collection budgets, probe concurrency, and health thresholds are managed in the Admin Panel.
 
 Use [`.env.example`](.env.example) for local configuration. Transfer environment values, Firebase service-account credentials, signing or catalog keys, and production databases only through the approved private transfer channel. The frontend checks require Node.js, with Playwright for the browser tests. The server itself needs JDK 17 or Docker with Compose.
+
+Automatic Xray-only Free mode and reversible legacy worker switches: [configuration and verification](docs/free-xray-automatic.md).

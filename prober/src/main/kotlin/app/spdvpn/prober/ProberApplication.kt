@@ -19,6 +19,12 @@ import kotlin.system.exitProcess
 
 fun main() {
     val logger = LoggerFactory.getLogger("app.spdvpn.prober")
+    val enabled = System.getenv("VPN_GATE_PROBER_ENABLED") ?: "true"
+    require(enabled in setOf("true", "false")) { "VPN_GATE_PROBER_ENABLED must be true or false" }
+    if (enabled == "false") {
+        logger.info("VPN Gate prober disabled by configuration")
+        runBlocking { kotlinx.coroutines.awaitCancellation() }
+    }
     val config = try {
         ProberConfig.fromEnvironment()
     } catch (failure: IllegalArgumentException) {

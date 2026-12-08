@@ -76,6 +76,7 @@ fun Application.module() {
         }
     }
     val service = CatalogService(
+        collectionEnabled = config.vpnGateCollectionEnabled,
         source = HttpVpnGateSource(httpClient, config.sourceUrl),
         parser = VpnGateCsvParser(),
         htmlSource = HttpVpnGateHtmlSource(httpClient, config.htmlUrl),

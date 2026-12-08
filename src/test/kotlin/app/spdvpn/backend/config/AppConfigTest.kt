@@ -7,6 +7,15 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class AppConfigTest {
+    @Test fun `collection switch is reversible and rejects typos`() {
+        assertEquals(true, AppConfig.fromEnvironment(emptyMap()).vpnGateCollectionEnabled)
+        assertEquals(false, AppConfig.fromEnvironment(mapOf("VPN_GATE_COLLECTION_ENABLED" to "false")).vpnGateCollectionEnabled)
+        assertEquals(true, AppConfig.fromEnvironment(mapOf("VPN_GATE_COLLECTION_ENABLED" to "true")).vpnGateCollectionEnabled)
+        assertFailsWith<IllegalArgumentException> {
+            AppConfig.fromEnvironment(mapOf("VPN_GATE_COLLECTION_ENABLED" to "disabled"))
+        }
+    }
+
     @Test
     fun `health persistence defaults under data and blank secret disables endpoint`() {
         val defaults = AppConfig.fromEnvironment(emptyMap())

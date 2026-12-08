@@ -52,6 +52,7 @@ class CatalogService(
         snapshotStore = InMemoryServerHealthSnapshotStore(),
         clock = clock,
     ),
+    private val collectionEnabled: Boolean = true,
 ) {
     private val snapshot = AtomicReference<CatalogSnapshot?>()
     private val refreshMutex = Mutex()
@@ -65,6 +66,10 @@ class CatalogService(
         healthTracker.load()
         loadLastKnownGood()
 
+        if (!collectionEnabled) {
+            logger.info("VPN Gate collection disabled; legacy cached catalog remains available")
+            return@launch
+        }
         while (isActive) {
             val result = refresh()
             delay(if (result is RefreshResult.Success) refreshInterval else minOf(refreshInterval, 30.seconds))
@@ -103,6 +108,7 @@ class CatalogService(
     }
 
     private suspend fun refreshLocked(): RefreshResult {
+        if (!collectionEnabled) return RefreshResult.Failure("VPN Gate collection disabled")
         val attemptAt = clock()
         lastRefreshAttempt.set(attemptAt)
 

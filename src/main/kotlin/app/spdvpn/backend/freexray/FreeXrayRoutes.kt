@@ -72,7 +72,7 @@ class FreeXrayRuntime private constructor(
 fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
     route("/v2/free/servers") {
         get {
-            val servers = runtime?.published().orEmpty().map { (candidate, score) ->
+            val servers = diverseFreeShortlist(runtime?.published().orEmpty()).map { (candidate, score) ->
                 FreeXrayServer(candidate.endpointId, candidate.revision, candidate.expiresAt, score, candidate.countryCode)
             }
             val version = if (servers.isEmpty()) "0" else digest(servers.map(FreeXrayServer::toString))

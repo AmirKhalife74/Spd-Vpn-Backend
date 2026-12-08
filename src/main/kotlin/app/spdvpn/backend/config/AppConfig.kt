@@ -17,6 +17,7 @@ data class AppConfig(
     val corsAllowedHosts: List<String>,
     val healthSnapshotPath: Path = Path.of("data/server-health.json"),
     val proberSharedSecret: String? = null,
+    val vpnGateCollectionEnabled: Boolean = true,
 ) {
     companion object {
         fun fromEnvironment(environment: Map<String, String> = System.getenv()): AppConfig {
@@ -45,6 +46,10 @@ data class AppConfig(
             }
 
             return AppConfig(
+                vpnGateCollectionEnabled = environment["VPN_GATE_COLLECTION_ENABLED"]?.let {
+                    require(it in setOf("true", "false")) { "VPN_GATE_COLLECTION_ENABLED must be true or false" }
+                    it.toBooleanStrict()
+                } ?: true,
                 sourceUrl = sourceUrl,
                 htmlUrl = htmlUrl,
                 refreshInterval = environment.positiveLong("VPN_GATE_REFRESH_INTERVAL_SECONDS", 300).seconds,

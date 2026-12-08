@@ -16,6 +16,21 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 class CatalogServiceTest {
+    @Test fun `disabled collection retains cached legacy catalog without fetching`() = runBlocking {
+        val cached = VpnGateCsvParser().parse(vpnGateCsv())
+        val service = CatalogService(
+            source = VpnGateSource { error("disabled collector must never fetch") },
+            collectionEnabled = false,
+            parser = VpnGateCsvParser(),
+            cacheStore = InMemoryCatalogCacheStore(cached),
+            refreshInterval = 5.minutes, maxStaleAge = 5.minutes,
+        )
+        service.loadLastKnownGood()
+        assertIs<RefreshResult.Failure>(service.refresh())
+        assertIs<RefreshResult.Failure>(service.refreshIfIdle())
+        assertEquals(cached.servers.size, service.queryServers(ServerQuery()).total)
+    }
+
     @Test
     fun `failed refresh keeps the previous good catalog`() = runBlocking {
         var response = vpnGateCsv(firstScore = 1_000)
