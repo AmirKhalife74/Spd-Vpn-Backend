@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @Serializable
-data class FreeXraySourceDraft(val name: String, val url: String, val permissionEvidence: String, val ttlMinutes: Int = 60)
+data class FreeXraySourceDraft(val name: String, val url: String, val permissionEvidence: String, val ttlMinutes: Int = 60, val publicationEnabled: Boolean = true)
 
 @Serializable
 enum class SourceState { PENDING, APPROVED, PAUSED, WITHDRAWN }
@@ -26,6 +26,7 @@ data class FreeXraySourceView(
     val id: String, val name: String, val state: SourceState, val host: String,
     val permissionEvidence: String,
     val lastFetchAt: Long?, val lastSuccessAt: Long?, val rejectedCount: Int, val activeProfiles: Int,
+    val publicationEnabled: Boolean = true,
 )
 
 internal data class FreeXrayCandidate(
@@ -55,7 +56,7 @@ class FreeXrayCatalog(
         tx { db ->
             val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
             val applicationId = db.rows("PRAGMA application_id") { it.getInt(1) }.single()
-            require((version == 0 && applicationId == 0) || (version in 1..4 && applicationId == APPLICATION_ID))
+            require((version == 0 && applicationId == 0) || (version in 1..5 && applicationId == APPLICATION_ID))
             if (version == 0) require(db.rows("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") {
                 it.getInt(1)
             }.single() == 0)
@@ -66,6 +67,7 @@ class FreeXrayCatalog(
             if (version < 2) db.migrate("002_probe_health.sql", 2)
             if (version < 3) db.migrate("003_streaming_queue.sql", 3)
             if (version < 4) db.migrate("004_probe_country.sql", 4)
+            if (version < 5) db.migrate("005_source_publication.sql", 5)
             db.update("DELETE FROM collection_stage WHERE staged_at<?", System.currentTimeMillis() - 5 * 60_000L)
         }
     }
@@ -77,8 +79,8 @@ class FreeXrayCatalog(
         return tx { db ->
             require(db.rows("SELECT count(*) FROM sources WHERE state <> 'WITHDRAWN'") { it.getInt(1) }.single() < 25)
             val id = UUID.randomUUID().toString()
-            db.update("INSERT INTO sources(id,name,url_secret,permission_evidence,state,ttl_ms) VALUES(?,?,?,?,'PENDING',?)",
-                id, draft.name.trim(), seal(draft.url, id), seal(draft.permissionEvidence, "$id:evidence"), draft.ttlMinutes * 60_000L)
+            db.update("INSERT INTO sources(id,name,url_secret,permission_evidence,state,ttl_ms,publication_enabled) VALUES(?,?,?,?,'PENDING',?,?)",
+                id, draft.name.trim(), seal(draft.url, id), seal(draft.permissionEvidence, "$id:evidence"), draft.ttlMinutes * 60_000L, if (draft.publicationEnabled) 1 else 0)
             db.audit(id, actor, "CREATE", now)
             id
         }
@@ -96,6 +98,15 @@ class FreeXrayCatalog(
         true
     }
 
+    fun setPublication(id: String, enabled: Boolean, actor: String, now: Long): Boolean = tx { db ->
+        val state = db.rows("SELECT state FROM sources WHERE id=?", id) { SourceState.valueOf(it.getString(1)) }
+            .singleOrNull() ?: return@tx false
+        require(state != SourceState.WITHDRAWN && (!enabled || state == SourceState.APPROVED))
+        db.update("UPDATE sources SET publication_enabled=? WHERE id=?", if (enabled) 1 else 0, id)
+        db.audit(id, actor, if (enabled) "PUBLICATION_ENABLED" else "PUBLICATION_DISABLED", now)
+        true
+    }
+
     fun sources(now: Long): List<FreeXraySourceView> = tx { db ->
         db.rows("""
             SELECT s.*, (SELECT count(*) FROM source_profiles p WHERE p.source_id=s.id AND p.present=1 AND p.expires_at>?) AS active
@@ -105,7 +116,7 @@ class FreeXrayCatalog(
             FreeXraySourceView(id, it.getString("name"), SourceState.valueOf(it.getString("state")),
                 java.net.URI(open(it.getString("url_secret"), id)).host,
                 open(it.getString("permission_evidence"), "$id:evidence"),
-                it.nullLong("last_fetch_at"), it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"))
+                it.nullLong("last_fetch_at"), it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"), it.getInt("publication_enabled") == 1)
         }
     }
 
@@ -346,6 +357,7 @@ class FreeXrayCatalog(
                 LEFT JOIN probe_health h ON h.source_id=p.source_id AND h.endpoint_id=p.endpoint_id AND h.revision=p.revision
                 LEFT JOIN candidate_queue q ON q.source_id=p.source_id AND q.endpoint_id=p.endpoint_id
                 WHERE s.state='APPROVED' AND p.present=1 AND p.expires_at>?
+                  ${if (publication != null) "AND s.publication_enabled=1" else ""}
                   AND NOT EXISTS (
                       SELECT 1 FROM source_profiles other JOIN sources owner ON owner.id=other.source_id
                       WHERE other.endpoint_id=p.endpoint_id AND other.present=1 AND other.expires_at>?

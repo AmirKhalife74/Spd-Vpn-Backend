@@ -60,6 +60,7 @@ class FreeXrayRuntime private constructor(
 @Serializable data class FreeXraySourceCreated(val id: String)
 @Serializable data class FreeXraySourceList(val enabled: Boolean, val sources: List<FreeXraySourceView>)
 @Serializable data class FreeXraySourceUpdated(val updated: Boolean = true)
+@Serializable data class FreeXrayPublication(val enabled: Boolean)
 @Serializable data class FreeXraySourceTransition(val state: SourceState)
 @Serializable private data class FreeXrayCatalogResponse(val generation: Long = 0, val servers: List<FreeXrayServer> = emptyList())
 @Serializable private data class FreeXrayServer(

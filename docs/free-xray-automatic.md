@@ -23,3 +23,9 @@ Advertising code and policy are unchanged: only the manual connection is eligibl
 Run `./gradlew --offline test :prober:test buildFatJar`. Test the paired Android Play and Direct variants and real HTTPS from a separate Android UID on the physical device. Keep staging credentials, catalog backups, environment files and APKs outside Git.
 
 For staging rollback stop only the isolated candidate, restore its previous environment/image and quiescent catalog/data backup, and restart its previous container. Android rollback uses the prior QA APK. No production service or reverse-proxy production route needs modification.
+
+## Independent publication control
+
+Source collection approval and publication are independent. The Admin Panel creates sources with publication disabled, approves collection separately, and offers a publication toggle. Enabling publication requires an approved source and existing permission evidence; the operator must verify actual redistribution rights before enabling it. Disabling publication immediately removes catalog and profile API eligibility without stopping collection or healthy rechecks. Every change is audited. The API draft field `publicationEnabled` defaults to the previous behavior for backward compatibility; current Admin Panel explicitly sets it false. SQLite catalog schema 5 preserves existing source behavior during upgrade. It does not change Premium or operations databases.
+
+The production permission review on 2026-12-08 did not establish upstream redistribution rights for FreeVPNKeys, Au1rxx, or morpheusadam. Pending entries may record published terms and missing authorization truthfully; they are not permission grants. Keep research endpoints in the separate staging catalog. FreeVPNKeys published terms limit subscription polling to hourly; research collection must use an interval of at least 60 minutes.

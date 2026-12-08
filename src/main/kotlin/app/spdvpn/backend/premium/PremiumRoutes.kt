@@ -84,6 +84,18 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
                     }
                     call.respond(HttpStatusCode.Created, ApiResponse(data = FreeXraySourceCreated(id)))
                 }
+                post("/{id}/publication") {
+                    val actor = call.admin(true).username
+                    val enabled = call.smallBody<FreeXrayPublication>(json).enabled
+                    val changed = try {
+                        operationsIO { freeXray.catalog.setPublication(call.parameters["id"].orEmpty(), enabled, actor,
+                            System.currentTimeMillis()) }
+                    } catch (_: IllegalArgumentException) {
+                        throw PremiumProblem(409, "FREE_XRAY_PUBLICATION_INVALID", "Approve the source before enabling publication")
+                    }
+                    if (!changed) throw PremiumProblem(404, "FREE_XRAY_SOURCE_MISSING", "Free Xray source unavailable")
+                    call.respond(ApiResponse(data = FreeXraySourceUpdated()))
+                }
                 post("/{id}/state") {
                     val actor = call.admin(true).username
                     val id = call.parameters["id"].orEmpty()

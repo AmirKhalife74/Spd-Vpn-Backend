@@ -299,7 +299,7 @@ function freeXraySources(sources,g) {
     event.preventDefault();
     submit.disabled=true;
     try {
-      await api("free-xray/sources","POST",{name:name.value,url:url.value,permissionEvidence:evidence.value,ttlMinutes:Number(ttl.value)});
+      await api("free-xray/sources","POST",{name:name.value,url:url.value,permissionEvidence:evidence.value,ttlMinutes:Number(ttl.value),publicationEnabled:false});
       form.reset();
       url.value="";
       await free(g);
@@ -321,6 +321,11 @@ function freeXraySources(sources,g) {
       source.lastSuccessAt?date(source.lastSuccessAt):"—",fa.format(source.activeProfiles),fa.format(source.rejectedCount),
       node("div",{className:"actions"},[
         source.state==="APPROVED"?change("توقف","PAUSED"):change("تأیید","APPROVED"),
+        button(source.publicationEnabled ? "Pause publication" : "Enable publication",async()=>{
+          if(!source.publicationEnabled && source.state!=="APPROVED") {toast("Approve collection and verify redistribution permission first",true);return;}
+          await api(`free-xray/sources/${encodeURIComponent(source.id)}/publication`,"POST",{enabled:!source.publicationEnabled});
+          await free(g);
+        }),
         change("کنارگذاری","WITHDRAWN")
       ])];
   });

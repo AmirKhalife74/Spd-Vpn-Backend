@@ -32,6 +32,24 @@ class FreeXrayPhaseTwoTest {
         "1234", "xtls-rprx-vision", "")
     private val success = ProbeOutcome.Passed(ProbeMetrics(250, 256_000, 3, "JP"), "1.1.1.1")
 
+    @Test fun publicationIsIndependentFromCollectionAndRechecks() {
+        val catalog = catalog()
+        val source = seed(catalog)
+        val candidate = catalog.candidates(10).single()
+        catalog.setPublication(source.id, false, "fixture-admin", 10)
+        catalog.recordProbe(candidate, 11, 12, success)
+        assertTrue(catalog.published(13).isEmpty())
+        assertEquals(1, catalog.approved().size)
+        assertEquals(1, catalog.candidates(13).size)
+        assertFalse(catalog.sources(13).single().publicationEnabled)
+        catalog.setPublication(source.id, true, "fixture-admin", 14)
+        assertEquals(1, catalog.published(15).size)
+        catalog.setPublication(source.id, false, "fixture-admin", 16)
+        assertTrue(catalog.published(17).isEmpty())
+        catalog.transition(source.id, SourceState.PAUSED, "fixture-admin", 18)
+        assertFailsWith<IllegalArgumentException> { catalog.setPublication(source.id, true, "fixture-admin", 19) }
+    }
+
     @Test fun publishesOnlyCurrentHealthyRevisionAndExpiresResults() {
         val catalog = catalog()
         val source = seed(catalog)
@@ -73,6 +91,7 @@ class FreeXrayPhaseTwoTest {
                 it.execute("DROP TABLE free_xray_settings")
                 it.execute("DROP INDEX source_profiles_endpoint")
                 it.execute("DROP TABLE probe_health")
+                it.execute("ALTER TABLE sources DROP COLUMN publication_enabled")
                 it.execute("PRAGMA user_version=1")
             }
         }
