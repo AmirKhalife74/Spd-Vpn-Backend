@@ -15,13 +15,13 @@ const writes=[];
 const server=http.createServer(async(req,res)=>{
  res.setHeader('Content-Type','application/json');
  const send=data=>res.end(JSON.stringify({success:true,data}));
- if(req.url==='/admin/app.js'){res.setHeader('Content-Type','text/javascript');return res.end(app.slice(0,app.indexOf('$("login-form").addEventListener')));}
+ if(req.url==='/admin/app.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(app.slice(0,app.indexOf('$("login-form").addEventListener')));}
  if(req.url==='/admin/styles.css'){res.setHeader('Content-Type','text/css');return res.end(css);}
  if(req.url==='/admin/api/free-xray/sources/approved/fetch'){writes.push(req.method);res.statusCode=202;return send({status:'SCHEDULED'});}
  if(req.url==='/admin/api/free-xray/sources')return send({enabled:true,sources});
  if(req.url==='/admin/api/free')return send({status:'STALE',serverCount:7,source:{stale:true}});
  if(req.url==='/admin/api/free-xray/settings')return send({maxFeedBytes:8388608,maxFeedRows:30000,collectionIntervalMinutes:60,probeConcurrency:2,probesPerSweep:8,newProbesPerSweep:2,maxLatencyMs:5000,minDownloadBytesPerSecond:32768});
- res.setHeader('Content-Type','text/html');res.end('<!doctype html><html dir="rtl"><link rel="stylesheet" href="/admin/styles.css"><body><div id="toast" class="hidden"></div><h1 id="page-title"></h1><main id="content"></main><script src="/admin/app.js"></script></body></html>');
+ res.setHeader('Content-Type','text/html');res.end('<!doctype html><html dir="rtl"><meta charset="utf-8"><link rel="stylesheet" href="/admin/styles.css"><body><div id="toast" class="hidden"></div><h1 id="page-title"></h1><main id="content"></main><script src="/admin/app.js"></script></body></html>');
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,...(process.env.SPD_BROWSER_EXECUTABLE?{executablePath:process.env.SPD_BROWSER_EXECUTABLE}:{})});
@@ -35,6 +35,7 @@ try{
   await page.evaluate(async lang=>{fxLanguage=lang;await free(1);},language);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${language} ${width} horizontal overflow`);
   assert.equal(await page.locator('[role="switch"]').count(),6);
+  assert.equal(await page.locator('#page-title').textContent(),language==='fa'?'منابع Free Xray':'Free Xray sources');
   assert.equal(await page.locator('[data-source-id="pending"] button.primary').isDisabled(),true);
   assert.equal(await page.locator('[data-source-id="approved"] button.primary').isEnabled(),true);
   await page.screenshot({path:`${folder}/${language}-${width}.png`,fullPage:true});
