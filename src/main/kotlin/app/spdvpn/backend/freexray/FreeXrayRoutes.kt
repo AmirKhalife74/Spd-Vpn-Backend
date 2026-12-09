@@ -3,12 +3,19 @@ package app.spdvpn.backend.freexray
 import app.spdvpn.backend.model.ApiResponse
 import app.spdvpn.backend.model.ApiError
 import app.spdvpn.backend.model.ApiErrorResponse
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.withTimeoutOrNull
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -24,6 +31,14 @@ class FreeXrayRuntime private constructor(
 ) {
     private val collector = FreeXrayCollector(catalog, fetcher::fetch)
     fun start(scope: CoroutineScope) {
+        scope.launch(Dispatchers.IO) {
+            while(isActive) {
+                try { catalog.clientHealth.prune(System.currentTimeMillis()) }
+                catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                catch(_:Exception){org.slf4j.LoggerFactory.getLogger(FreeXrayRuntime::class.java).warn("Client health retention cleanup deferred")}
+                delay(15*60_000L)
+            }
+        }
         collector.start(scope)
         probeConfig?.let { config ->
             val runner = XrayProcessRunner(config.copy(concurrency = 4))
@@ -74,9 +89,34 @@ class FreeXrayRuntime private constructor(
 )
 @Serializable private data class FreeXrayProfileResponse(
     val id: String, val revision: Long, val expiresAt: Long, val profile: RealityProfile,
+    val reportReceipt: String? = null,
 )
 
 fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
+    post("/v2/free/client-health") {
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        try {
+            val active = runtime ?: throw ClientReportRejected(503, "CLIENT_REPORTING_UNAVAILABLE")
+            if(!active.catalog.clientHealth.allowRequest(System.currentTimeMillis()))throw ClientReportRejected(429,"CLIENT_REPORT_LIMIT")
+            if (call.request.contentType().withoutParameters() != ContentType.Application.Json)
+                throw ClientReportRejected(400, "CLIENT_REPORT_INVALID")
+            val report = withTimeoutOrNull(3000) {
+                val channel = call.receiveChannel(); val buffer = ByteArray(4097); var count=0
+                while(count<buffer.size) {
+                    val n=channel.readAvailable(buffer,count,buffer.size-count)
+                    if(n<0)break
+                    count+=n
+                }
+                if(count>4096)throw ClientReportRejected(413,"CLIENT_REPORT_TOO_LARGE")
+                try { Json { ignoreUnknownKeys=false }.decodeFromString(FreeClientReport.serializer(),buffer.decodeToString(0,count)) }
+                catch (_: kotlinx.serialization.SerializationException) { throw ClientReportRejected(400,"CLIENT_REPORT_INVALID") }
+            } ?: throw ClientReportRejected(408,"CLIENT_REPORT_TIMEOUT")
+            val accepted=withContext(Dispatchers.IO) { active.catalog.clientHealth.accept(report,System.currentTimeMillis()) }
+            call.respond(HttpStatusCode.Accepted,ApiResponse(data=mapOf("accepted" to accepted)))
+        } catch (e:ClientReportRejected) {
+            call.respond(HttpStatusCode.fromValue(e.status),ApiErrorResponse(error=ApiError(e.code,"Client health report rejected")))
+        }
+    }
     route("/v2/free/servers") {
         get {
             val servers = diverseFreeShortlist(runtime?.published().orEmpty()).map { (candidate, score) ->
@@ -101,6 +141,7 @@ fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
             } else {
                 call.respond(ApiResponse(data = FreeXrayProfileResponse(
                     candidate.endpointId, candidate.revision, candidate.expiresAt, candidate.profile,
+                    runtime.catalog.clientHealth.issue(candidate.endpointId,candidate.revision,System.currentTimeMillis()),
                 )))
             }
         }

@@ -51,6 +51,11 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     get("/admin/styles.css") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("styles.css", ContentType.Text.CSS) }
     route("/admin/api") {
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
+        get("/free-xray/client-health") {
+            call.admin()
+            val health=operationsIO { freeXray?.catalog?.clientHealthViews(System.currentTimeMillis()).orEmpty().take(100) }
+            call.respond(ApiResponse(data=health))
+        }
         get("/free-xray/sources") {
             call.admin()
             val counts = operationsIO { freeXray?.catalog?.sources(System.currentTimeMillis()).orEmpty() }

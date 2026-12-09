@@ -59,7 +59,7 @@ class FreeXrayCatalog(
         tx { db ->
             val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
             val applicationId = db.rows("PRAGMA application_id") { it.getInt(1) }.single()
-            require((version == 0 && applicationId == 0) || (version in 1..7 && applicationId == APPLICATION_ID))
+            require((version == 0 && applicationId == 0) || (version in 1..8 && applicationId == APPLICATION_ID))
             if (version == 0) require(db.rows("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") {
                 it.getInt(1)
             }.single() == 0)
@@ -73,8 +73,17 @@ class FreeXrayCatalog(
             if (version < 5) db.migrate("005_source_publication.sql", 5)
             if (version < 6) db.migrate("006_source_processing.sql", 6)
             if (version < 7) db.migrate("007_collection_status.sql", 7)
+            if (version < 8) db.migrate("008_client_health.sql", 8)
             db.update("DELETE FROM collection_stage WHERE staged_at<?", System.currentTimeMillis() - 5 * 60_000L)
         }
+    }
+
+    val clientHealth = FreeXrayClientHealth(this, encryptionKey)
+
+    fun clientHealthViews(now: Long): List<FreeClientHealth> {
+        val eligible = published(now).map { it.first.endpointId to it.first.revision }.toSet()
+        return clientHealth.signals(now).map { it.copy(serverQualified = (it.endpointId to it.revision) in eligible,
+            clientVerified = it.clientVerified && (it.endpointId to it.revision) in eligible) }
     }
 
     fun create(draft: FreeXraySourceDraft, actor: String, now: Long): String {
@@ -163,8 +172,9 @@ class FreeXrayCatalog(
         """.trimIndent(), now, now, now, settings.maxLatencyMs, settings.minDownloadBytesPerSecond, now, now) {
             it.getString(1) to (it.getInt(2) to it.getInt(3))
         }.toMap()
+        val signals = clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
         val published = diverseFreeShortlist(db.eligibleRows(now, limit=500, publication=settings).map {
-            candidate(it) to it.score
+            candidate(it) to (it.score + (signals[it.endpoint to it.revision]?.rankingAdjustment ?: 0)).coerceIn(1,100)
         }).groupingBy { it.first.sourceId }.eachCount()
         db.rows("""
             SELECT s.*, (SELECT count(*) FROM source_profiles p WHERE p.source_id=s.id AND p.present=1 AND p.expires_at>?) AS active
@@ -314,11 +324,13 @@ class FreeXrayCatalog(
     }
 
     internal fun published(now: Long): List<Pair<FreeXrayCandidate, Int>> = tx { db ->
+        val signals = clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
         db.eligibleRows(now, limit = 500, publication = db.readSettings()).asSequence()
             .map {
                 val candidate = candidate(it)
                 candidate.copy(expiresAt = minOf(candidate.expiresAt, it.validUntil),
-                    profile = candidate.profile.copy(host = requireNotNull(it.address))) to it.score
+                    profile = candidate.profile.copy(host = requireNotNull(it.address))) to
+                    (it.score + (signals[it.endpoint to it.revision]?.rankingAdjustment ?: 0)).coerceIn(1,100)
             }
             .toList()
     }
@@ -471,7 +483,7 @@ class FreeXrayCatalog(
     }
 
     @Synchronized
-    private fun <T> tx(block: (Connection) -> T): T = DriverManager.getConnection(jdbc).use { db ->
+    internal fun <T> tx(block: (Connection) -> T): T = DriverManager.getConnection(jdbc).use { db ->
         db.createStatement().use { it.execute("PRAGMA foreign_keys=ON"); it.execute("PRAGMA busy_timeout=5000") }
         db.autoCommit = false
         try {
@@ -513,9 +525,9 @@ class FreeXrayCatalog(
 }
 
 private fun PreparedStatement.bind(args: Array<out Any>) = args.forEachIndexed { i, arg -> setObject(i + 1, arg) }
-private fun Connection.update(sql: String, vararg args: Any): Int =
+internal fun Connection.update(sql: String, vararg args: Any): Int =
     prepareStatement(sql).use { it.bind(args); it.executeUpdate() }
-private fun <T> Connection.rows(sql: String, vararg args: Any, map: (ResultSet) -> T): List<T> =
+internal fun <T> Connection.rows(sql: String, vararg args: Any, map: (ResultSet) -> T): List<T> =
     prepareStatement(sql).use { statement ->
         statement.bind(args)
         statement.executeQuery().use { rows -> buildList { while (rows.next()) add(map(rows)) } }

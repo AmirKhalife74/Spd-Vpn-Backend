@@ -270,6 +270,18 @@ const fxCopy = {
   httpFailed:"پاسخ HTTP منبع",title:"منابع Free Xray",language:"زبان",refresh:"تازه‌سازی",legacy:"حافظهٔ تاریخی VPN Gate",legacyNote:"اطلاعات قدیمی برای سازگاری حفظ شده‌اند. پردازشگرهای VPN Gate در محیط عملیاتی خاموش‌اند.",status:"وضعیت",servers:"سرورهای ذخیره‌شده",stale:"حافظهٔ قدیمی",yes:"بله",no:"خیر",settings:"محدودیت‌های دریافت و سلامت",save:"ذخیرهٔ تنظیمات",saved:"تنظیمات ذخیره شد",create:"ثبت منبع برای بررسی",name:"نام منبع",url:"نشانی HTTPS اشتراک",record:"مدرک مجوز یا گزارش بررسی منبع",ttl:"اعتبار پروفایل به دقیقه",submit:"ثبت برای بررسی",recordNote:"سوابق مجوز حفظ می‌شوند. تأیید دریافت به معنی اجازهٔ انتشار نیست.",empty:"منبعی ثبت نشده است",pending:"در انتظار تأیید",approved:"تأییدشده",paused:"منبع متوقف است",withdrawn:"کنارگذاشته‌شده",configured:"تنظیم",on:"روشن",off:"خاموش",blocked:"منتظر تأیید دسترسی به منبع",disabled:"خاموش",running:"فعال‌شده",collection:"دریافت",probing:"بررسی سلامت",publication:"انتشار",lastFetch:"آخرین تلاش دریافت",lastSuccess:"آخرین دریافت موفق",nextFetch:"زمان مجاز دریافت بعدی",never:"هنوز انجام نشده",notScheduled:"زمان‌بندی نشده",due:"اکنون قابل دریافت",fetchNow:"دریافت اکنون",fetchScheduled:"دریافت در صف قرار گرفت",fetchNote:"دریافت دستی نیز تأیید منبع، فعال‌بودن دریافت و فاصلهٔ زمانی مجاز را رعایت می‌کند.",accepted:"پذیرفته‌شده در آخرین دریافت",rejected:"ردشده در آخرین دریافت",queued:"در صف بررسی سلامت",qualified:"دارای سلامت معتبر",published:"منتشرشده در فهرست کوتاه",approve:"تأیید دسترسی به منبع",pause:"توقف دسترسی به منبع",withdraw:"کنارگذاری منبع",withdrawConfirm:"این منبع برای همیشه کنار گذاشته شود؟",neverFetched:"هنوز دریافت نشده",fetching:"در حال دریافت",success:"دریافت موفق",failed:"دریافت ناموفق",emptyFeed:"پروفایل معتبری پیدا نشد",interrupted:"تلاش قبلی ناتمام مانده است",noPublished:"فهرست عمومی Free هنوز سرور منتشرشده با سلامت معتبر ندارد. تا انتشار پروفایل‌های واجد شرایط، اتصال اپ ممکن نیست.",publicationNote:"انتشار به تأیید منبع و بررسی سلامت معتبر نیاز دارد. خاموش‌کردن انتشار، دریافت یا بررسی سلامت را متوقف نمی‌کند.",operationFailed:"عملیات انجام نشد؛ نشست، دسترسی و وضعیت منبع را بررسی کنید.",notDue:"زمان مجاز دریافت بعدی نرسیده است؛ زمان نمایش‌داده‌شده را بررسی کنید.",notApproved:"ابتدا دسترسی به منبع را تأیید کنید.",collectionDisabled:"ابتدا دریافت این منبع را فعال کنید.",busy:"دریافت در صف است یا صف درخواست‌ها پر شده است.",sourceMissing:"منبع پیدا نشد.",invalidSource:"نشانی HTTPS یا اطلاعات منبع پذیرفته نشد.",invalidState:"این تغییر وضعیت مجاز نیست.",invalidPublication:"ابتدا منبع و مجوز انتشار را تأیید کنید.",invalidSettings:"محدودیت‌ها و بودجهٔ بررسی را کنترل کنید.",maxFeedBytes:"حداکثر حجم اشتراک (بایت)",maxFeedRows:"حداکثر ردیف اشتراک",collectionIntervalMinutes:"فاصلهٔ دریافت (دقیقه)",probeConcurrency:"بررسی هم‌زمان",probesPerSweep:"بودجهٔ بررسی در هر نوبت",newProbesPerSweep:"نامزد جدید در هر نوبت",maxLatencyMs:"حداکثر میانهٔ تأخیر (میلی‌ثانیه)",minDownloadBytesPerSecond:"حداقل سرعت دانلود (بایت در ثانیه)",FETCH_DNS_FAILED:"خطا در DNS منبع",FETCH_TLS_FAILED:"خطا در اعتبارسنجی TLS منبع",FETCH_TIMEOUT:"پایان مهلت دریافت منبع",FETCH_REJECTED:"پاسخ یا محدودیت اشتراک رد شد",FETCH_FAILED:"دریافت منبع ناموفق بود",NO_VALID_PROFILES:"پروفایل پشتیبانی‌شده و معتبری دریافت نشد"
  }
 };
+Object.assign(fxCopy.en,{clientHealth:"Client connection evidence",clientVerified:"Client Verified",clientPending:"Insufficient client evidence",serverUnqualified:"Not server-qualified",successRate:"Client success rate",clientSuccesses:"Successful sessions (60s+)",clientFailures:"Failed sessions",lastClientSuccess:"Last successful client connection",confidence:"Client confidence",clientLatency:"Client HTTPS verification latency",clientEvidenceNote:"Session reports are untrusted, decay over time and can adjust ranking by at most three points. They cannot publish an endpoint or override server checks.",clientEmpty:"No client health reports yet"});
+Object.assign(fxCopy.fa,{clientHealth:"شواهد اتصال کاربران",clientVerified:"تأییدشده توسط کاربر",clientPending:"شواهد کاربر کافی نیست",serverUnqualified:"فاقد تأیید سلامت سرور",successRate:"نرخ موفقیت کاربران",clientSuccesses:"نشست‌های موفق (بیش از ۶۰ ثانیه)",clientFailures:"نشست‌های ناموفق",lastClientSuccess:"آخرین اتصال موفق کاربر",confidence:"اطمینان شواهد کاربر",clientLatency:"تأخیر بررسی HTTPS از گوشی",clientEvidenceNote:"گزارش نشست‌ها غیرقابل اعتماد هستند؛ اثرشان با گذشت زمان کاهش می‌یابد و حداکثر سه امتیاز رتبه را تغییر می‌دهد. انتشار یا تأیید سلامت سرور با این گزارش‌ها ممکن نیست.",clientEmpty:"هنوز گزارشی از سلامت اتصال کاربر نیست"});
+function fxClientHealthCards(rows){
+ const result=[notice(fxText("clientEvidenceNote"))];
+ if(!rows.length)result.push(text("p",fxText("clientEmpty")));
+ for(const row of rows)result.push(node("article",{className:"fx-source"},[
+  node("div",{className:"fx-source-heading"},[text("h3",`${row.endpointId.slice(0,8)} · r${row.revision}`),text("span",fxText(!row.serverQualified?"serverUnqualified":row.clientVerified?"clientVerified":"clientPending"),"badge "+(row.clientVerified?"APPROVED":"PENDING"))]),
+  details([[fxText("successRate"),row.successRate==null?"—":fxNumber(Math.round(row.successRate*100))+"%"],[fxText("clientSuccesses"),fxNumber(row.successfulSessions)],[fxText("clientFailures"),fxNumber(row.failedSessions)],[fxText("clientLocalFailures"),fxNumber(row.localFailures)],[fxText("lastClientSuccess"),fxDate(row.lastSuccessfulAt)],[fxText("confidence"),fxNumber(Math.round(row.confidence*100))+"%"],[fxText("clientLatency"),row.latencyMs==null?"—":fxNumber(row.latencyMs)+" ms"]])
+ ]));return result;
+}
+Object.assign(fxCopy.en,{clientLocalFailures:"Local network failures (excluded from ranking)",clientEvidenceNote:fxCopy.en.clientEvidenceNote+" Counts describe sessions, not unique people. Local network loss is excluded from the success rate and ranking."});
+Object.assign(fxCopy.fa,{clientLocalFailures:"قطع شبکهٔ محلی (بدون اثر بر رتبه)",clientEvidenceNote:fxCopy.fa.clientEvidenceNote+" تعدادها مربوط به نشست‌ها هستند، نه افراد یکتا. قطع شبکهٔ محلی در نرخ موفقیت و رتبه محاسبه نمی‌شود."});
 const fxText=key=>/^FETCH_HTTP_[1-5][0-9]{2}$/.test(key)?`${fxCopy[fxLanguage].httpFailed} ${key.slice(-3)}`:fxCopy[fxLanguage][key]||key;
 const fxNumber=value=>new Intl.NumberFormat(fxLanguage==="fa"?"fa-IR":"en-US").format(value||0);
 const fxDate=value=>value==null?fxText("never"):new Date(value).toLocaleString(fxLanguage==="fa"?"fa-IR":"en-US");
@@ -278,9 +290,10 @@ const fxErrorKeys={FREE_XRAY_FETCH_NOT_DUE:"notDue",FREE_XRAY_FETCH_NOT_APPROVED
 async function fxApi(...args){try{return await api(...args);}catch(error){throw new Error(fxText(fxErrorKeys[error.code]||"operationFailed"));}}
 async function fxReload(g){
  if(currentPage!=="free"||generation!==g)return;
- const result=await fxApi("free-xray/sources");
+ const [result,health]=await Promise.all([fxApi("free-xray/sources"),fxApi("free-xray/client-health")]);
  if(currentPage!=="free"||generation!==g)return;
  const list=$("fx-source-list");if(list)list.replaceChildren(...fxSourceCards(result.sources,g));
+ const clients=$("fx-client-health");if(clients)clients.replaceChildren(...fxClientHealthCards(health));
 }
 function fxSchedule(g){
  clearTimeout(detailTimer);detailTimer=setTimeout(async()=>{
@@ -291,13 +304,16 @@ function fxSchedule(g){
 async function free(g) {
  const h=await api("free");const xray=await fxApi("free-xray/sources");
  const settings=xray.enabled?await fxApi("free-xray/settings"):null;
+ const health=xray.enabled?await fxApi("free-xray/client-health"):[];
  const language=node("select",{value:fxLanguage,ariaLabel:fxText("language"),onchange:async event=>{
   fxLanguage=event.target.value;try{localStorage.setItem("spd-free-language",fxLanguage);}catch{}await free(g);
  }},[node("option",{value:"fa",text:"فارسی"}),node("option",{value:"en",text:"English"})]);language.value=fxLanguage;
  const area=node("div",{className:"fx-area stack",dir:fxLanguage==="fa"?"rtl":"ltr"},[
   node("div",{className:"toolbar"},[text("h2",fxText("title")),node("div",{className:"actions"},[language,button(fxText("refresh"),()=>free(g))])]),
   card(fxText("legacy"),[details([[fxText("status"),h.status],[fxText("servers"),fxNumber(h.serverCount)],[fxText("stale"),h.source?.stale?fxText("yes"):fxText("no")]]),text("p",fxText("legacyNote"),"muted")]),
-  xray.enabled?freeXraySources(xray.sources,g):notice(fxText("empty")),settings?freeXraySettings(settings,g):null
+  xray.enabled?freeXraySources(xray.sources,g):notice(fxText("empty")),
+  xray.enabled?card(fxText("clientHealth"),[node("div",{id:"fx-client-health",className:"fx-source-list"},fxClientHealthCards(health))]):null,
+  settings?freeXraySettings(settings,g):null
  ].filter(Boolean));render([area],g);$("page-title").textContent=fxText("title");fxSchedule(g);
 }
 function freeXraySettings(settings,g){

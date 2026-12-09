@@ -171,3 +171,5 @@ The v2 catalog is empty by default. See [collector setup](docs/free-xray-phase-1
 Use [`.env.example`](.env.example) for local configuration. Transfer environment values, Firebase service-account credentials, signing or catalog keys, and production databases only through the approved private transfer channel. The frontend checks require Node.js, with Playwright for the browser tests. The server itself needs JDK 17 or Docker with Compose.
 
 Automatic Xray-only Free mode and reversible legacy worker switches: [configuration and verification](docs/free-xray-automatic.md).
+
+Passive Free Xray session evidence uses a bounded anonymous API and cannot override server health. See [client evidence, privacy, ranking and rollback](docs/free-xray-client-health.md).
