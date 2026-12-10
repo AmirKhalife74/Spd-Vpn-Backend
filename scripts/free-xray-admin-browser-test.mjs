@@ -20,10 +20,11 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==='/admin/app.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(app.slice(0,app.indexOf('$("login-form").addEventListener')));}
  if(req.url==='/admin/styles.css'){res.setHeader('Content-Type','text/css');return res.end(css);}
  if(req.url==='/admin/api/free-xray/sources/approved/fetch'){writes.push(req.method);res.statusCode=202;return send({status:'SCHEDULED'});}
+ if(req.url==='/admin/api/free-xray/pool')return send({capacity:50,refillThreshold:40,discovering:false,healthy:50,retained:50,quarantined:0,confirmedFailures:0,clientVerified:4,queuedRechecks:2});
  if(req.url==='/admin/api/free-xray/client-health')return send([{endpointId:'12345678-1234-1234-1234-123456789abc',revision:1,clientVerified:true,serverQualified:true,successRate:0.9,successfulSessions:12,failedSessions:1,lastSuccessfulAt:Date.now(),confidence:0.45,latencyMs:200}]);
  if(req.url==='/admin/api/free-xray/sources')return send({enabled:true,sources});
  if(req.url==='/admin/api/free')return send({status:'STALE',serverCount:7,source:{stale:true}});
- if(req.url==='/admin/api/free-xray/settings')return send({maxFeedBytes:8388608,maxFeedRows:30000,collectionIntervalMinutes:60,probeConcurrency:2,probesPerSweep:8,newProbesPerSweep:2,maxLatencyMs:5000,minDownloadBytesPerSecond:32768});
+ if(req.url==='/admin/api/free-xray/settings')return send({poolCapacity:50,poolRefillThreshold:40,poolRevalidationMinutes:5,poolVerifiedRevalidationMinutes:5,poolQuarantineMinutes:2,maxFeedBytes:8388608,maxFeedRows:30000,collectionIntervalMinutes:60,probeConcurrency:2,probesPerSweep:8,newProbesPerSweep:2,maxLatencyMs:5000,minDownloadBytesPerSecond:32768});
  res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -41,6 +42,8 @@ try{
   assert.equal(await page.locator('#page-title').textContent(),language==='fa'?'منابع Free Xray':'Free Xray sources');
   assert.equal(await page.locator('#fx-client-health .badge.APPROVED').textContent(),language==='fa'?'تأییدشده توسط کاربر':'Client Verified');
   assert.equal(await page.locator('#fx-client-health article').count(),1);
+  assert.match(await page.locator('#fx-pool').textContent(),/50|۵۰/);
+  assert.equal(await page.locator('input[name=poolCapacity]').inputValue(),'50');
   assert.equal(await page.locator('[data-source-id="pending"] button.primary').isDisabled(),true);
   assert.equal(await page.locator('[data-source-id="approved"] button.primary').isEnabled(),true);
   await page.screenshot({path:`${folder}/${language}-${width}.png`,fullPage:true});

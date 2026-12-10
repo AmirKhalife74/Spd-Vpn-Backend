@@ -286,13 +286,14 @@ const fxText=key=>/^FETCH_HTTP_[1-5][0-9]{2}$/.test(key)?`${fxCopy[fxLanguage].h
 const fxNumber=value=>new Intl.NumberFormat(fxLanguage==="fa"?"fa-IR":"en-US").format(value||0);
 const fxDate=value=>value==null?fxText("never"):new Date(value).toLocaleString(fxLanguage==="fa"?"fa-IR":"en-US");
 const fxState=state=>fxText(({PENDING:"pending",APPROVED:"approved",PAUSED:"paused",WITHDRAWN:"withdrawn"})[state]||"pending");
-const fxErrorKeys={FREE_XRAY_FETCH_NOT_DUE:"notDue",FREE_XRAY_FETCH_NOT_APPROVED:"notApproved",FREE_XRAY_FETCH_DISABLED:"collectionDisabled",FREE_XRAY_FETCH_BUSY:"busy",FREE_XRAY_FETCH_MISSING:"sourceMissing",FREE_XRAY_SOURCE_INVALID:"invalidSource",FREE_XRAY_STATE_INVALID:"invalidState",FREE_XRAY_PUBLICATION_INVALID:"invalidPublication",FREE_XRAY_SETTINGS_INVALID:"invalidSettings"};
+const fxErrorKeys={FREE_XRAY_FETCH_NOT_DUE:"notDue",FREE_XRAY_FETCH_POOL_PAUSED:"poolNote",FREE_XRAY_FETCH_NOT_APPROVED:"notApproved",FREE_XRAY_FETCH_DISABLED:"collectionDisabled",FREE_XRAY_FETCH_BUSY:"busy",FREE_XRAY_FETCH_MISSING:"sourceMissing",FREE_XRAY_SOURCE_INVALID:"invalidSource",FREE_XRAY_STATE_INVALID:"invalidState",FREE_XRAY_PUBLICATION_INVALID:"invalidPublication",FREE_XRAY_SETTINGS_INVALID:"invalidSettings"};
 async function fxApi(...args){try{return await api(...args);}catch(error){throw new Error(fxText(fxErrorKeys[error.code]||"operationFailed"));}}
 async function fxReload(g){
  if(currentPage!=="free"||generation!==g)return;
- const [result,health]=await Promise.all([fxApi("free-xray/sources"),fxApi("free-xray/client-health")]);
+ const [result,health,pool]=await Promise.all([fxApi("free-xray/sources"),fxApi("free-xray/client-health"),fxApi("free-xray/pool")]);
  if(currentPage!=="free"||generation!==g)return;
  const list=$("fx-source-list");if(list)list.replaceChildren(...fxSourceCards(result.sources,g));
+ const poolArea=$("fx-pool");if(poolArea)poolArea.replaceChildren(...fxPoolDetails(pool));
  const clients=$("fx-client-health");if(clients)clients.replaceChildren(...fxClientHealthCards(health));
 }
 function fxSchedule(g){
@@ -304,6 +305,7 @@ function fxSchedule(g){
 async function free(g) {
  const h=await api("free");const xray=await fxApi("free-xray/sources");
  const settings=xray.enabled?await fxApi("free-xray/settings"):null;
+ const pool=xray.enabled?await fxApi("free-xray/pool"):null;
  const health=xray.enabled?await fxApi("free-xray/client-health"):[];
  const language=node("select",{value:fxLanguage,ariaLabel:fxText("language"),onchange:async event=>{
   fxLanguage=event.target.value;try{localStorage.setItem("spd-free-language",fxLanguage);}catch{}await free(g);
@@ -311,17 +313,21 @@ async function free(g) {
  const area=node("div",{className:"fx-area stack",dir:fxLanguage==="fa"?"rtl":"ltr"},[
   node("div",{className:"toolbar"},[text("h2",fxText("title")),node("div",{className:"actions"},[language,button(fxText("refresh"),()=>free(g))])]),
   card(fxText("legacy"),[details([[fxText("status"),h.status],[fxText("servers"),fxNumber(h.serverCount)],[fxText("stale"),h.source?.stale?fxText("yes"):fxText("no")]]),text("p",fxText("legacyNote"),"muted")]),
+  pool?card(fxText("poolTitle"),[node("div",{id:"fx-pool"},fxPoolDetails(pool))]):null,
   xray.enabled?freeXraySources(xray.sources,g):notice(fxText("empty")),
   xray.enabled?card(fxText("clientHealth"),[node("div",{id:"fx-client-health",className:"fx-source-list"},fxClientHealthCards(health))]):null,
   settings?freeXraySettings(settings,g):null
  ].filter(Boolean));render([area],g);$("page-title").textContent=fxText("title");fxSchedule(g);
 }
 function freeXraySettings(settings,g){
- const limits=[["maxFeedBytes",65536,8388608],["maxFeedRows",100,30000],["collectionIntervalMinutes",10,60],["probeConcurrency",1,4],["probesPerSweep",2,16],["newProbesPerSweep",1,4],["maxLatencyMs",100,5000],["minDownloadBytesPerSecond",32768,10485760]];
+ const limits=[["poolCapacity",1,500],["poolRefillThreshold",1,500],["poolRevalidationMinutes",1,60],["poolVerifiedRevalidationMinutes",1,60],["poolQuarantineMinutes",1,15],["maxFeedBytes",65536,8388608],["maxFeedRows",100,30000],["collectionIntervalMinutes",10,60],["probeConcurrency",1,4],["probesPerSweep",2,16],["newProbesPerSweep",1,4],["maxLatencyMs",100,5000],["minDownloadBytesPerSecond",32768,10485760]];
  return card(fxText("settings"),[form(limits.map(([key,min,max])=>field(fxText(key),key,"number",settings[key],{required:true,min,max,step:1})),fxText("save"),async data=>{
   await fxApi("free-xray/settings","PUT",Object.fromEntries(limits.map(([key])=>[key,Number(data.get(key))])));toast(fxText("saved"));await free(g);
  })]);
 }
+Object.assign(fxCopy.en,{poolTitle:"Healthy Server Pool",poolCapacity:"Pool capacity",poolRefillThreshold:"Refill below healthy count",poolRevalidationMinutes:"Health recheck interval (minutes)",poolVerifiedRevalidationMinutes:"Client-verified recheck interval (minutes)",poolQuarantineMinutes:"Failure confirmation interval (minutes)",poolHealthy:"Healthy endpoints",poolRetained:"Retained slots",poolQuarantined:"Quarantined, awaiting confirmation",poolConfirmed:"Confirmed failures",poolVerified:"Client Verified endpoints",poolDue:"Due rechecks",poolDiscovering:"Discovery / new candidate probes",poolNote:"At capacity, new discovery pauses. Retained profiles still receive health checks and source-validity refreshes. Two separate failed server-probe rounds release a slot; client failures never remove a server."});
+Object.assign(fxCopy.fa,{poolTitle:"مخزن سرورهای سالم",poolCapacity:"ظرفیت مخزن",poolRefillThreshold:"آستانهٔ شروع تکمیل مخزن",poolRevalidationMinutes:"فاصلهٔ بررسی سلامت (دقیقه)",poolVerifiedRevalidationMinutes:"فاصلهٔ بررسی سرور تأییدشدهٔ کاربر (دقیقه)",poolQuarantineMinutes:"فاصلهٔ تأیید خرابی (دقیقه)",poolHealthy:"سرورهای سالم",poolRetained:"جایگاه‌های نگهداری‌شده",poolQuarantined:"قرنطینه، منتظر تأیید خرابی",poolConfirmed:"خرابی‌های تأییدشده",poolVerified:"سرورهای تأییدشدهٔ کاربر",poolDue:"بررسی‌های سررسیده",poolDiscovering:"کشف و بررسی نامزدهای جدید",poolNote:"پس از تکمیل ظرفیت، کشف جدید متوقف می‌شود. سلامت و اعتبار منبع پروفایل‌های نگهداری‌شده همچنان بررسی می‌شود. جایگاه پس از دو نوبت مستقل بررسی ناموفق آزاد می‌شود؛ خطای کاربر باعث حذف سرور نمی‌شود."});
+function fxPoolDetails(pool){return [notice(fxText("poolNote")),details([[fxText("poolCapacity"),fxNumber(pool.capacity)],[fxText("poolRefillThreshold"),fxNumber(pool.refillThreshold)],[fxText("poolDiscovering"),fxText(pool.discovering?"on":"off")],...[["healthy","poolHealthy"],["retained","poolRetained"],["quarantined","poolQuarantined"],["confirmedFailures","poolConfirmed"],["clientVerified","poolVerified"],["queuedRechecks","poolDue"]].map(([key,label])=>[fxText(label),fxNumber(pool[key])])])];}
 function fxToggle(source,key,label,g){
  const permitted=source.state==="APPROVED";
  const checked=!!source[key];

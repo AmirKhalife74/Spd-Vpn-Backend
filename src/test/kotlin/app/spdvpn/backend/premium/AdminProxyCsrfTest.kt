@@ -79,8 +79,10 @@ class AdminProxyCsrfTest {
         val payload = """{"name":"Fixture","url":"https://feeds.example.org/a?secret=redacted-fixture","permissionEvidence":"Permission fixture"}"""
         assertEquals(HttpStatusCode.Unauthorized, client.get(path).status)
         assertEquals(HttpStatusCode.Unauthorized, client.get("/admin/api/free-xray/client-health").status)
+        assertEquals(HttpStatusCode.Unauthorized, client.get("/admin/api/free-xray/pool").status)
         val (cookie, csrf) = client.session()
         assertEquals(HttpStatusCode.OK, client.adminRequest(HttpMethod.Get,"/admin/api/free-xray/client-health",cookie=cookie).status)
+        assertEquals(HttpStatusCode.OK, client.adminRequest(HttpMethod.Get,"/admin/api/free-xray/pool",cookie=cookie).status)
         assertError(client.adminRequest(HttpMethod.Post, path, payload, cookie), 403, "CSRF_INVALID")
         val created = client.adminRequest(HttpMethod.Post, path, payload, cookie, csrf)
         assertEquals(HttpStatusCode.Created, created.status)

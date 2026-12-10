@@ -105,6 +105,8 @@ class FreeXrayPhaseTwoTest {
         seed(before)
         java.sql.DriverManager.getConnection("jdbc:sqlite:$path").use { db ->
             db.createStatement().use {
+                it.execute("DROP TABLE healthy_pool_control")
+                it.execute("DROP TABLE healthy_pool")
                 it.execute("DROP TABLE client_health_reports")
                 it.execute("DROP TABLE candidate_queue")
                 it.execute("DROP TABLE collection_stage")

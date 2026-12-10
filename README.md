@@ -173,3 +173,5 @@ Use [`.env.example`](.env.example) for local configuration. Transfer environment
 Automatic Xray-only Free mode and reversible legacy worker switches: [configuration and verification](docs/free-xray-automatic.md).
 
 Passive Free Xray session evidence uses a bounded anonymous API and cannot override server health. See [client evidence, privacy, ranking and rollback](docs/free-xray-client-health.md).
+
+The [persistent Healthy Server Pool](docs/free-xray-healthy-pool.md) retains qualified endpoints across restarts, pauses discovery at capacity, and provides bounded revalidation and failure confirmation through Admin settings.

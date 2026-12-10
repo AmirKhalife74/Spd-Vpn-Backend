@@ -59,7 +59,7 @@ class FreeXrayCatalog(
         tx { db ->
             val version = db.rows("PRAGMA user_version") { it.getInt(1) }.single()
             val applicationId = db.rows("PRAGMA application_id") { it.getInt(1) }.single()
-            require((version == 0 && applicationId == 0) || (version in 1..8 && applicationId == APPLICATION_ID))
+            require((version == 0 && applicationId == 0) || (version in 1..9 && applicationId == APPLICATION_ID))
             if (version == 0) require(db.rows("SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'") {
                 it.getInt(1)
             }.single() == 0)
@@ -74,9 +74,13 @@ class FreeXrayCatalog(
             if (version < 6) db.migrate("006_source_processing.sql", 6)
             if (version < 7) db.migrate("007_collection_status.sql", 7)
             if (version < 8) db.migrate("008_client_health.sql", 8)
+            if (version < 9) db.migrate("009_healthy_pool.sql", 9)
             db.update("DELETE FROM collection_stage WHERE staged_at<?", System.currentTimeMillis() - 5 * 60_000L)
         }
     }
+
+    internal val pool = FreeXrayHealthyPool(this)
+    fun poolStats(now: Long) = tx { pool.reconcile(it,now) }
 
     val clientHealth = FreeXrayClientHealth(this, encryptionKey)
 
@@ -137,15 +141,19 @@ class FreeXrayCatalog(
         val row = db.rows("SELECT state,collection_enabled,last_fetch_at FROM sources WHERE id=?", id) {
             Triple(it.getString(1), it.getInt(2), it.nullLong("last_fetch_at"))
         }.singleOrNull() ?: return@tx "MISSING"
+        val plan=pool.reconcile(db,now)
         when {
             row.first != "APPROVED" -> "NOT_APPROVED"
             row.second != 1 -> "DISABLED"
+            !plan.discovering && db.rows("SELECT count(*) FROM healthy_pool WHERE source_id=? AND failures<2",id){it.getInt(1)}.single()==0 -> "POOL_PAUSED"
             row.third != null && now < row.third!! + db.readSettings().collectionIntervalMinutes * 60_000L -> "NOT_DUE"
             else -> "READY"
         }
     }
 
     internal fun beginFetch(source: ApprovedSource, now: Long, actor: String): Boolean = tx { db ->
+        val plan=pool.reconcile(db,now)
+        if(!plan.discovering && db.rows("SELECT count(*) FROM healthy_pool WHERE source_id=? AND failures<2",source.id){it.getInt(1)}.single()==0)return@tx false
         val cutoff = now - db.readSettings().collectionIntervalMinutes * 60_000L
         val changed = db.update("""UPDATE sources SET last_fetch_at=?,fetch_status='FETCHING',fetch_error_code=NULL
             WHERE id=? AND state='APPROVED' AND collection_enabled=1 AND approval_epoch=?
@@ -155,6 +163,8 @@ class FreeXrayCatalog(
     }
 
     fun sources(now: Long): List<FreeXraySourceView> = tx { db ->
+        val plan=pool.reconcile(db,now)
+        val retainedSources=db.rows("SELECT DISTINCT source_id FROM healthy_pool WHERE failures<2"){it.getString(1)}.toSet()
         val settings = db.readSettings()
         val metrics = db.rows("""
             SELECT p.source_id,
@@ -173,7 +183,7 @@ class FreeXrayCatalog(
             it.getString(1) to (it.getInt(2) to it.getInt(3))
         }.toMap()
         val signals = clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
-        val published = diverseFreeShortlist(db.eligibleRows(now, limit=500, publication=settings).map {
+        val published = diverseFreeShortlist(db.eligibleRows(now, limit=500, publication=settings,poolMode=1).map {
             candidate(it) to (it.score + (signals[it.endpoint to it.revision]?.rankingAdjustment ?: 0)).coerceIn(1,100)
         }).groupingBy { it.first.sourceId }.eachCount()
         db.rows("""
@@ -192,7 +202,7 @@ class FreeXrayCatalog(
                 last, it.nullLong("last_success_at"), it.getInt("rejected_count"), it.getInt("active"),
                 it.getInt("publication_enabled") == 1, it.getInt("collection_enabled") == 1, it.getInt("probing_enabled") == 1,
                 it.getInt("accepted_count"), metrics[id]?.first ?: 0, metrics[id]?.second ?: 0, published[id] ?: 0,
-                if (active) last?.plus(settings.collectionIntervalMinutes*60_000L) ?: now else null,
+                if (active && (plan.discovering || id in retainedSources)) last?.plus(settings.collectionIntervalMinutes*60_000L) ?: now else null,
                 status, it.getString("fetch_error_code"))
         }
     }
@@ -220,17 +230,29 @@ class FreeXrayCatalog(
                 INSERT INTO free_xray_settings(id,value,updated_by,updated_at) VALUES(1,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at
             """.trimIndent(), json.encodeToString(FreeXraySettings.serializer(), settings), actor, now)
+            // Tightening intervals takes effect for existing members immediately; settings never
+            // extend a previous server validation or postpone an already scheduled check.
+            db.update("UPDATE probe_health SET valid_until=min(valid_until,checked_at+?)",settings.poolRevalidationMinutes*120_000L)
+            db.update("""UPDATE candidate_queue SET next_due=min(next_due,COALESCE((SELECT h.checked_at
+                FROM probe_health h WHERE h.source_id=candidate_queue.source_id AND h.endpoint_id=candidate_queue.endpoint_id
+                AND h.revision=candidate_queue.revision),?)+?) WHERE endpoint_id IN
+                (SELECT endpoint_id FROM healthy_pool WHERE state='HEALTHY' AND failures=0)""",now,
+                minOf(settings.poolRevalidationMinutes,settings.poolVerifiedRevalidationMinutes)*60_000L)
+            pool.reconcile(db,now)
             settings
         }
     }
 
-    private fun Connection.readSettings(): FreeXraySettings =
+    internal fun Connection.readSettings(): FreeXraySettings =
         rows("SELECT value FROM free_xray_settings WHERE id=1") {
             json.decodeFromString(FreeXraySettings.serializer(), it.getString(1)).also(FreeXraySettings::validate)
         }.singleOrNull() ?: defaultSettings
 
     internal fun stage(source: ApprovedSource, runId: String, profiles: List<RealityProfile>, now: Long) = tx { db ->
+        val discovering=pool.reconcile(db,now).discovering
+        val retained=if(discovering)emptySet() else db.rows("SELECT e.fingerprint FROM endpoints e JOIN healthy_pool hp ON hp.endpoint_id=e.id WHERE hp.failures<2"){it.getString(1)}.toSet()
         for (profile in profiles) {
+            if(!discovering && profile.identity !in retained)continue
             val fingerprint = profile.identity
             val endpoint = db.rows("SELECT id FROM endpoints WHERE fingerprint=?", fingerprint) { it.getString(1) }
                 .singleOrNull() ?: UUID.randomUUID().toString().also { db.update(
@@ -307,7 +329,15 @@ class FreeXrayCatalog(
 
     internal fun claimCandidates(now: Long, limit: Int, newcomers: Boolean): List<FreeXrayCandidate> = tx { db ->
         require(limit in 1..4)
-        val rows = db.eligibleRows(now, queue = true, newcomers = newcomers, limit = limit)
+        val plan=pool.reconcile(db,now)
+        val retained=db.eligibleRows(now,queue=true,newcomers=newcomers,limit=500,poolMode=1)
+        val evidence=clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
+        val prioritized=retained.sortedWith(compareByDescending<CandidateRow>{evidence[it.endpoint to it.revision]?.clientVerified==true}.thenBy{it.checkedAt ?: 0})
+        val occupied=db.rows("SELECT count(*) FROM healthy_pool WHERE failures<2"){it.getInt(1)}.single()
+        val reserved=db.rows("SELECT count(DISTINCT endpoint_id) FROM candidate_queue WHERE lease_until>? AND endpoint_id NOT IN (SELECT endpoint_id FROM healthy_pool WHERE failures<2)",now){it.getInt(1)}.single()
+        val slots=minOf(limit-prioritized.take(limit).size,(plan.capacity-occupied-reserved).coerceAtLeast(0))
+        val discovery=if(plan.discovering && slots>0)db.eligibleRows(now,queue=true,newcomers=newcomers,limit=slots,poolMode=-1) else emptyList()
+        val rows=prioritized.take(limit)+discovery
         val expires = now + 120_000
         rows.map { row ->
             db.update("UPDATE candidate_queue SET lease_until=? WHERE source_id=? AND endpoint_id=?",
@@ -324,8 +354,9 @@ class FreeXrayCatalog(
     }
 
     internal fun published(now: Long): List<Pair<FreeXrayCandidate, Int>> = tx { db ->
+        pool.reconcile(db,now)
         val signals = clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
-        db.eligibleRows(now, limit = 500, publication = db.readSettings()).asSequence()
+        db.eligibleRows(now, limit = 500, publication = db.readSettings(),poolMode=1).asSequence()
             .map {
                 val candidate = candidate(it)
                 candidate.copy(expiresAt = minOf(candidate.expiresAt, it.validUntil),
@@ -372,14 +403,19 @@ class FreeXrayCatalog(
                   country_code=CASE WHEN probe_health.revision=excluded.revision AND excluded.reason='INFRASTRUCTURE'
                     THEN probe_health.country_code ELSE excluded.country_code END
             """.trimIndent(), candidate.sourceId, candidate.endpointId, candidate.revision, finished,
-                if (!qualifies) finished else finished + HEALTH_TTL_MS,
+                if (!qualifies) finished else finished + db.readSettings().poolRevalidationMinutes * 2 * 60_000L,
                 reason, if (qualifies) metrics!!.score else 0, metrics?.latencyMs ?: 0L, metrics?.bytesPerSecond ?: 0L,
                 metrics?.successfulSamples ?: 0, pass?.address.orEmpty(),
                 metrics?.countryCode?.takeIf { qualifies && it in exitCountryCodes }.orEmpty())
+            pool.record(db,candidate,qualifies,infrastructure,finished)
+            val settings=db.readSettings()
+            val verified=clientHealth.signals(db,finished).any{it.endpointId==candidate.endpointId && it.revision==candidate.revision && it.clientVerified}
+            val confirmed=db.rows("SELECT failures FROM healthy_pool WHERE endpoint_id=?",candidate.endpointId){it.getInt(1)}.singleOrNull() ?: 0
             val next = finished + when {
                 infrastructure -> 60_000L
-                qualifies -> RECHECK_MS
-                else -> 2 * 60_000L
+                qualifies -> (if(verified)settings.poolVerifiedRevalidationMinutes else settings.poolRevalidationMinutes)*60_000L
+                confirmed>=2 -> 30*60_000L
+                else -> settings.poolQuarantineMinutes * 60_000L
             }
             db.update("""
                 UPDATE candidate_queue SET lease_until=0,next_due=?,attempted=1,
@@ -388,7 +424,7 @@ class FreeXrayCatalog(
             """.trimIndent(), next, if (qualifies) 1 else 0, candidate.sourceId, candidate.endpointId, candidate.revision)
         }
 
-    private data class CandidateRow(
+    internal data class CandidateRow(
         val endpoint: String, val source: String, val revision: Long, val expiresAt: Long, val secret: String,
         val checkedAt: Long?, val validUntil: Long, val score: Int, val address: String?, val leaseUntil: Long,
         val countryCode: String?,
@@ -397,9 +433,9 @@ class FreeXrayCatalog(
     private fun candidate(row: CandidateRow) = FreeXrayCandidate(row.endpoint, row.source, row.revision, row.expiresAt,
         json.decodeFromString(RealityProfile.serializer(), open(row.secret, "${row.source}:${row.endpoint}")), countryCode = row.countryCode)
 
-    private fun Connection.eligibleRows(
+    internal fun Connection.eligibleRows(
         now: Long, endpoint: String? = null, queue: Boolean = false, newcomers: Boolean = false,
-        limit: Int = Int.MAX_VALUE, publication: FreeXraySettings? = null,
+        limit: Int = Int.MAX_VALUE, publication: FreeXraySettings? = null, poolMode: Int = 0,
     ): List<CandidateRow> {
         val args = mutableListOf<Any>(now, now)
         val extra = when {
@@ -416,6 +452,11 @@ class FreeXrayCatalog(
                 AND h.bytes_per_second>=? AND h.successful_samples=?
             """.trimIndent().also { args.addAll(listOf(now, publication.maxLatencyMs,
                 publication.minDownloadBytesPerSecond, STABILITY_SAMPLES)) }
+            else -> ""
+        }
+        val poolFilter=when(poolMode){
+            1 -> "AND EXISTS (SELECT 1 FROM healthy_pool hp WHERE hp.endpoint_id=p.endpoint_id AND hp.source_id=p.source_id AND hp.revision=p.revision AND hp.failures<2)"
+            -1 -> "AND p.endpoint_id NOT IN (SELECT endpoint_id FROM healthy_pool WHERE failures<2)"
             else -> ""
         }
         val ordering = when {
@@ -441,7 +482,7 @@ class FreeXrayCatalog(
                       SELECT 1 FROM source_profiles other JOIN sources owner ON owner.id=other.source_id
                       WHERE other.endpoint_id=p.endpoint_id AND other.present=1 AND other.expires_at>?
                         AND owner.state='APPROVED' AND other.content_fingerprint<>p.content_fingerprint
-                  ) $extra
+                  ) $extra $poolFilter
             )
             ${if (queue) """,
             source_activity AS (
