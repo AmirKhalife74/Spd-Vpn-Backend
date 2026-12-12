@@ -25,7 +25,10 @@ requires another explicit offer acceptance and replaces rather than stacks allow
 Android uses a distinct encrypted installation identity; Freemium enrollment does
 not assert notification consent or register a push token. A pending stop is retained
 for retry; restart/resume uses the same server session and does not mint another trial.
-Server-side expiration/data limits remain authoritative if Android disappears.
+Native expiration/data limits are intended to remain authoritative if Android disappears.
+Live installed-provider cutoff verification currently fails; see
+[verification and release blockers](provider-reuse-live-2026-12-12.md). Do not enable
+Freemium until these native enforcement checks pass.
 
 APIs under `/v2/freemium`:
 - `GET /settings`: public offer quotas, no credentials or source URLs.
@@ -43,13 +46,20 @@ active quota-session count and aggregate observed PasarGuard usage. Active quota
 sessions are not an assertion of current TCP connection counts. There is no client
 traffic-report endpoint and no separate SPD packet-accounting system.
 
+The runtime reuses PremiumRuntime's existing provider transport/admin and authorized
+PasarGuard groups. It creates catalog-bound unique Freemium users directly; no new
+PG administrator, role, group or template is mandatory. SPD Admin controls native
+quota targets, budgets, caps and catalog-owned cleanup delay. Schema 2 adds durable
+cleanup confirmation; this is an additive migration of the separate Freemium catalog.
+
 The separate SQLite database stores session ownership, native identity references,
 observed aggregate usage, absolute pending targets, reward replay records and daily
 grant budgets. No VPN profiles, proxy secrets, browsing destinations or content are
 stored. Session/reward records expire after seven days; expired pending operations
 are retained until safely reconciled. Admin audit metadata expires after 90 days.
-Freemium credentials require native per-user lifecycle cleanup as described in the
-operator preparation; no Premium/global deletion policy is changed.
+Expired native Freemium users are cleaned by the SPD worker/Admin action after the
+configured delay, with exact catalog ID/username/marker checks. Failed or mismatching
+cleanup stays pending. No Premium/global deletion policy is changed.
 
 Rollback before deployment: leave the database variable unset. After a future rollout,
 disable Freemium in Admin to stop new grants and revoke its users during reconciliation;

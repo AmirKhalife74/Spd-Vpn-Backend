@@ -20,8 +20,8 @@ const server=http.createServer(async(req,res)=>{
  if(req.url==='/admin/app.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');return res.end(app.slice(0,app.indexOf('$("login-form").addEventListener')));}
  if(req.url==='/admin/styles.css'){res.setHeader('Content-Type','text/css');return res.end(css);}
  if(req.url==='/admin/api/free-xray/sources/approved/fetch'){writes.push(req.method);res.statusCode=202;return send({status:'SCHEDULED'});}
- if(req.url==='/admin/api/freemium/settings')return send({enabled:false,temporarySeconds:120,temporaryBytes:20000000,rewardedSeconds:1800,rewardedBytes:250000000,dailySessions:3,dailyRewards:6,dailyGrantedBytes:1560000000,dailyGlobalSessions:500,maxActiveSessions:50,eligibleServers:['fixture-server']});
- if(req.url==='/admin/api/freemium')return send({sessions:[],totalUsedBytes:0,activeSessions:0});
+ if(req.url==='/admin/api/freemium/settings')return send({enabled:false,temporarySeconds:120,temporaryBytes:20000000,rewardedSeconds:1800,rewardedBytes:250000000,dailySessions:3,dailyRewards:6,dailyGrantedBytes:1560000000,dailyGlobalSessions:500,maxActiveSessions:50,cleanupAfterMinutes:60,eligibleServers:['fixture-server']});
+ if(req.url==='/admin/api/freemium')return send({sessions:[],totalUsedBytes:0,activeSessions:0,cleanedSessions:0});
  if(req.url==='/admin/api/free-xray/pool')return send({capacity:50,refillThreshold:40,discovering:false,healthy:50,retained:50,quarantined:0,confirmedFailures:0,clientVerified:4,queuedRechecks:2});
  if(req.url==='/admin/api/free-xray/client-health')return send([{endpointId:'12345678-1234-1234-1234-123456789abc',revision:1,clientVerified:true,serverQualified:true,successRate:0.9,successfulSessions:12,failedSessions:1,lastSuccessfulAt:Date.now(),confidence:0.45,latencyMs:200}]);
  if(req.url==='/admin/api/free-xray/sources')return send({enabled:true,sources});

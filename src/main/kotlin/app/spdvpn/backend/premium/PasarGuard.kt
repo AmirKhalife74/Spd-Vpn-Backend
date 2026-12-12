@@ -30,6 +30,7 @@ interface PasarGuard {
     suspend fun create(username: String, marker: String, target: SyncTarget): RemoteUser
     suspend fun update(id: Long, target: SyncTarget): RemoteUser
     suspend fun profiles(id: Long): List<IssuedProfile>
+    suspend fun delete(id: Long) { throw UnsupportedOperationException("Provider deletion unavailable") }
     fun close() {}
 }
 
@@ -91,6 +92,7 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
         }
         when (response.status.value) {
             404 -> { response.bodyAsChannel().cancel(null); null }
+            204 -> { response.bodyAsChannel().cancel(null); "" }
             200, 201 -> bounded(response)
             409 -> { response.bodyAsChannel().cancel(null); throw PremiumProblem(409, "PASARGUARD_CONFLICT", "هویت کاربر VPN نیاز به بررسی مدیر دارد") }
             else -> { response.bodyAsChannel().cancel(null); unavailable("PASARGUARD_REQUEST_FAILED") }
@@ -98,18 +100,6 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
     } catch (cancel: CancellationException) { throw cancel }
     catch (problem: PremiumProblem) { throw problem }
     catch (_: Exception) { unavailable() }
-    /** Native Freemium provisioning uses the same bounded, authenticated transport. */
-    internal suspend fun freemiumRead(path: String): JsonObject {
-        require(path == "/api/admin" || path.matches(Regex("/api/(group|user_template)/[1-9][0-9]*")))
-        val raw = request(path) ?: unavailable("FREEMIUM_NATIVE_RESOURCE_MISSING")
-        return try { json.parseToJsonElement(raw).jsonObject } catch (_: Exception) { unavailable("PASARGUARD_RESPONSE_INVALID") }
-    }
-    internal suspend fun createFreemiumFromTemplate(username: String, marker: String, templateId: Long): RemoteUser {
-        require(username.matches(Regex("fm_[a-z0-9]{28}")) && templateId > 0)
-        return user(request("/api/user/from_template", HttpMethod.Post, buildJsonObject {
-            put("username",username);put("note",marker);put("user_template_id",templateId)
-        })) ?: unavailable()
-    }
     override suspend fun byId(id: Long) = user(request("/api/user/by-id/$id"))?.also {
         if (it.id != id) unavailable("PASARGUARD_ID_MISMATCH")
     }
@@ -160,6 +150,7 @@ class HttpPasarGuard(private val config: PremiumConfig) : PasarGuard {
                 (obj["note"] as? JsonPrimitive)?.contentOrNull)
         } catch (_: Exception) { unavailable("PASARGUARD_RESPONSE_INVALID") }
     }
+    override suspend fun delete(id: Long) { require(id > 0); request("/api/user/by-id/$id", HttpMethod.Delete) }
     override suspend fun profiles(id: Long): List<IssuedProfile> {
         val raw = request("/api/user/$id/subscription/xray") ?: unavailable("PASARGUARD_USER_MISSING")
         return try {

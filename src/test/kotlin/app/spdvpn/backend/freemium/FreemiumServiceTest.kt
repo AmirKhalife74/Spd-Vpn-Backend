@@ -81,6 +81,37 @@ class FreemiumServiceTest {
         assertEquals(503,assertFailsWith<FreemiumProblem>{service.status(a.id,owner)}.status)
     }
 
+    @Test fun cleanupDeletesOnlyCatalogBoundExpiredFreemiumUsers()=runBlocking<Unit> {
+        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),cleanupAfterMinutes=5))
+        val a=service.start(owner,request,"fixture")
+        service.stop(a.id,owner)
+        now+=421_000
+        assertEquals(1,service.cleanup())
+        assertEquals(listOf(100L),pg.deleted)
+        assertNotNull(store.session(a.id).cleanedAt)
+        assertEquals("STOPPED",service.status(a.id,owner).state)
+        assertEquals(0,service.cleanup())
+    }
+    @Test fun cleanupRefusesWrongIdentityAndRetainsRecordForRetry()=runBlocking<Unit> {
+        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),cleanupAfterMinutes=5))
+        val a=service.start(owner,request,"fixture");service.stop(a.id,owner)
+        now+=421_000
+        val owned=pg.user!!
+        pg.user=owned.copy(username="premium-fixture",note="Premium fixture")
+        assertEquals(0,service.cleanup());assertTrue(pg.deleted.isEmpty());assertNull(store.session(a.id).cleanedAt)
+        pg.user=owned
+        assertEquals(1,service.cleanup())
+    }
+    @Test fun schemaOneCatalogUpgradesWithoutLosingSessionOrPolicies()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture")
+        java.sql.DriverManager.getConnection("jdbc:sqlite:$path").use{db->db.createStatement().use{
+            it.execute("ALTER TABLE sessions DROP COLUMN cleaned_at");it.execute("PRAGMA user_version=1")
+        }}
+        val upgraded=FreemiumStore(path,applicationJson())
+        assertEquals(a.id,upgraded.session(a.id).id);assertTrue(upgraded.settings().enabled)
+        assertNull(upgraded.session(a.id).cleanedAt)
+    }
+
     @Test fun ssvOriginalBytesSignaturesBindingAndTimestamp() {
         val pair=KeyPairGenerator.getInstance("EC").apply{initialize(256)}.generateKeyPair()
         val verifier=AdMobSsv("123456",{if(it==1L)pair.public else null}){now}
@@ -94,7 +125,7 @@ class FreemiumServiceTest {
     }
     private class FakePg:PasarGuard {
         override val configured=true
-        var user:RemoteUser?=null;var creates=0;var fail=false
+        var user:RemoteUser?=null;var creates=0;var fail=false;val deleted=mutableListOf<Long>()
         override suspend fun byId(id:Long)=user?.takeIf{it.id==id}
         override suspend fun byUsername(username:String)=user?.takeIf{it.username==username}
         override suspend fun create(username:String,marker:String,target:SyncTarget):RemoteUser {
@@ -104,6 +135,7 @@ class FreemiumServiceTest {
             check(!fail);check(id==100L)
             return user!!.copy(status=if(target.disabled)"disabled" else "active",expiresAtEpochMillis=target.expiresAtEpochMillis,quotaBytes=target.quotaBytes).also{user=it}
         }
+        override suspend fun delete(id:Long){check(user?.id==id);deleted+=id;user=null}
         override suspend fun profiles(id:Long)=emptyList<IssuedProfile>()
     }
 }

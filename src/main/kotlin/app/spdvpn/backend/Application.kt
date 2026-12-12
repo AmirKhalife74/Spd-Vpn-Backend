@@ -122,7 +122,7 @@ fun Application.module() {
     val freemium = FreemiumRuntime.open(System.getenv(), premiumConfig, listOf(config.cachePath,
         config.healthSnapshotPath,premiumConfig.databasePath,premiumConfig.panelContentPath,
         java.nio.file.Path.of(System.getenv("PUSH_DATABASE_PATH") ?: "data/push/operations.sqlite"),
-        java.nio.file.Path.of(System.getenv("FREE_XRAY_DATABASE_PATH") ?: "data/free-xray.sqlite")), json)
+        java.nio.file.Path.of(System.getenv("FREE_XRAY_DATABASE_PATH") ?: "data/free-xray.sqlite")), json, premium.provider)
     freemium?.start(serviceScope)
     configureApplication(service, config, json, premium,operations?.first, freeXray, freemium)
 

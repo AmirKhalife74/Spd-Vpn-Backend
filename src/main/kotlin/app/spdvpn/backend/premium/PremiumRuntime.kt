@@ -15,6 +15,7 @@ class PremiumRuntime private constructor(val config: PremiumConfig, val service:
             delay(15_000)
         }
     }
+    internal val provider: PasarGuard get() = pg
     fun close() = pg.close()
     companion object {
         suspend fun open(config: PremiumConfig, pg: PasarGuard = HttpPasarGuard(config),

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render native PasarGuard 5.6.0 request drafts. No network access or provisioning.
+"""OPTIONAL historical isolation drafts; not required by the current Freemium runtime.
+Render native PasarGuard 5.6.0 request drafts. No network access or provisioning.
 IDs are returned by PasarGuard/entered by an owner, never guessed or auto-reused.
 """
 import argparse

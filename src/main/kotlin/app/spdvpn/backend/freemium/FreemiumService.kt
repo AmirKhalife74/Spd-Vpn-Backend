@@ -5,7 +5,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
-/** Dedicated PG adapter/groups; never accepts a Premium account ID or client traffic counters. */
+/** Existing provider; only catalog-bound Freemium identities may be mutated. Client counters are never authoritative. */
 class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     private val now: ()->Long=System::currentTimeMillis) {
     private val lock=Mutex()
@@ -16,9 +16,13 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     }
     private fun enabled(): FreemiumSettings = store.settings().also { if(!it.enabled || !pg.configured)fmFail(503,"FREEMIUM_DISABLED") }
     private fun owned(id: String,owner: String)=store.session(id).also { if(it.owner!=hash(owner))fmFail(404,"SESSION_MISSING") }
+    private fun matches(s: Session,user: RemoteUser): Boolean =
+        runCatching { UUID.fromString(s.id).toString()==s.id }.getOrDefault(false) &&
+        s.username=="fm_"+s.id.replace("-","").take(28) &&
+        (s.pgId==null || user.id==s.pgId) && user.username==s.username && user.note=="SPD_FREEMIUM:${s.id}"
     private suspend fun remote(s: Session): RemoteUser {
         val user=s.pgId?.let { pg.byId(it) } ?: pg.byUsername(s.username) ?: fmFail(503,"FREEMIUM_REMOTE_MISSING")
-        if(user.username!=s.username || user.note!="SPD_FREEMIUM:${s.id}")fmFail(503,"FREEMIUM_IDENTITY_MISMATCH")
+        if(!matches(s,user))fmFail(503,"FREEMIUM_IDENTITY_MISMATCH")
         return user
     }
     private fun view(s: Session)=FreemiumView(s.id,when {
@@ -30,11 +34,12 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     },now(),s.expires,
         ((s.expires-now()).coerceAtLeast(0)+999)/1000,(s.quota-s.used).coerceAtLeast(0),s.used,s.rewardCount,s.applied)
     private suspend fun apply(s: Session): Session {
+        if(s.cleanedAt!=null)return s
         var user=if(s.pgId==null) pg.byUsername(s.username) else pg.byId(s.pgId)
         if(user==null && s.pgId==null && s.state=="TEMPORARY" && s.expires>now())
             user=pg.create(s.username,"SPD_FREEMIUM:${s.id}",SyncTarget(s.expires,s.quota))
         val r=user ?: fmFail(503,"FREEMIUM_REMOTE_MISSING")
-        if(r.username!=s.username || r.note!="SPD_FREEMIUM:${s.id}")fmFail(503,"FREEMIUM_IDENTITY_MISMATCH")
+        if(!matches(s,r))fmFail(503,"FREEMIUM_IDENTITY_MISMATCH")
         store.tx { it.exec("UPDATE sessions SET pg_id=? WHERE id=?",r.id,s.id) }
         val disabled=s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota || !store.settings().enabled
         val result=pg.update(r.id,SyncTarget(s.expires,s.quota,disabled))
@@ -64,6 +69,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     }
     suspend fun status(id: String,owner: String): FreemiumView = lock.withLock {
         val s=owned(id,owner)
+        if(s.cleanedAt!=null)return@withLock view(s)
         val r=remote(s)
         store.tx { it.exec("UPDATE sessions SET used=max(used,?) WHERE id=?",r.usedBytes,s.id) }
         val latest=store.session(id)
@@ -73,7 +79,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     }
     suspend fun profile(id: String,owner: String): FreemiumProfile = lock.withLock {
         val settings=enabled();val s=owned(id,owner)
-        if(!s.applied || s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota)fmFail(403,"SESSION_EXPIRED")
+        if(s.cleanedAt!=null || !s.applied || s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota)fmFail(403,"SESSION_EXPIRED")
         val r=remote(s)
         if(r.status!="active" || r.usedBytes>=s.quota || r.expiresAtEpochMillis==null || r.expiresAtEpochMillis<=now() || r.quotaBytes!=s.quota)fmFail(403,"SESSION_EXPIRED")
         val profile=pg.profiles(r.id).firstOrNull { it.summary.id in settings.eligibleServers } ?: fmFail(503,"NO_ELIGIBLE_SERVER")
@@ -81,7 +87,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     }
     suspend fun offer(id: String,owner: String): FreemiumOffer = lock.withLock {
         val settings=enabled();val s=owned(id,owner)
-        if(!s.applied || s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota)fmFail(403,"SESSION_EXPIRED")
+        if(s.cleanedAt!=null || !s.applied || s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota)fmFail(403,"SESSION_EXPIRED")
         val data=nonce();val until=minOf(s.expires,now()+120_000)
         store.tx { c -> with(store){c.limit("offers:$id",3,60_000,now())}
             val day=now()/86_400_000
@@ -121,23 +127,48 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
         apply(store.session(id));Unit
     }
     suspend fun reconcile() {
-        val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE applied=0 OR (state!='STOPPED' AND expires>?) ORDER BY applied,created LIMIT 200",now()-120_000){it.getString(1)} }
+        val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE cleaned_at IS NULL AND (applied=0 OR (state!='STOPPED' AND expires>?)) ORDER BY applied,created LIMIT 200",now()-120_000){it.getString(1)} }
         for(id in ids)try { lock.withLock {
             val s=store.session(id)
             if(!s.applied || !store.settings().enabled || s.expires<=now() || s.used>=s.quota)apply(s)
             else { val r=remote(s);store.tx { it.exec("UPDATE sessions SET used=max(used,?) WHERE id=?",r.usedBytes,id) } }
         }}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}catch(_:Exception){ /* Retain pending target; remote time/traffic caps still apply. */ }
+        cleanup()
         store.tx { c ->
             c.exec("DELETE FROM rewards WHERE at<?",now()-7*86_400_000L)
             c.exec("DELETE FROM offers WHERE expires<?",now()-86_400_000L)
             c.exec("DELETE FROM daily_bytes WHERE day<?",now()/86_400_000L-7)
-            c.exec("DELETE FROM sessions WHERE expires<? AND applied=1",now()-7*86_400_000L)
+            c.exec("DELETE FROM sessions WHERE expires<? AND cleaned_at IS NOT NULL",now()-7*86_400_000L)
             c.exec("DELETE FROM audit WHERE at<?",now()-90*86_400_000L)
         }
+    }
+    /** Delete only tracked, fully expired native identities after rechecking exact ID, username and marker. */
+    suspend fun cleanup(): Int {
+        val cutoff=now()-store.settings().cleanupAfterMinutes*60_000L
+        val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE expires<=? AND cleaned_at IS NULL AND applied=1 ORDER BY expires LIMIT 20",cutoff){it.getString(1)} }
+        var cleaned=0
+        for(id in ids)lock.withLock {
+            val s=store.session(id)
+            if(s.cleanedAt!=null || !s.applied || s.expires>cutoff)return@withLock
+            try {
+                if(s.pgId==null)return@withLock
+                val r=pg.byId(s.pgId)
+                if(r!=null) {
+                    if(!matches(s,r))fmFail(503,"FREEMIUM_IDENTITY_MISMATCH")
+                    if(r.status !in listOf("disabled","expired","limited"))return@withLock
+                    pg.delete(r.id)
+                    if(pg.byId(r.id)!=null)return@withLock
+                }
+                store.tx { it.exec("UPDATE sessions SET cleaned_at=?,state='STOPPED' WHERE id=? AND cleaned_at IS NULL",now(),id) }
+                cleaned++
+            }catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}catch(_:Exception){/* Keep the record for a later safe retry. */}
+        }
+        return cleaned
     }
     fun admin(): FreemiumAdmin = store.tx { c ->
         val sessions=c.rows("SELECT id FROM sessions ORDER BY created DESC LIMIT 200"){it.getString(1)}.map { with(store){c.session(it)!!} }.map(::view)
         FreemiumAdmin(sessions,c.rows("SELECT COALESCE(sum(used),0) FROM sessions"){it.getLong(1)}.single(),
-            c.rows("SELECT count(*) FROM sessions WHERE expires>? AND used<quota AND state!='STOPPED' AND applied=1",now()){it.getInt(1)}.single().takeIf { store.settings().enabled } ?: 0)
+            c.rows("SELECT count(*) FROM sessions WHERE expires>? AND used<quota AND state!='STOPPED' AND applied=1",now()){it.getInt(1)}.single().takeIf { store.settings().enabled } ?: 0,
+            c.rows("SELECT count(*) FROM sessions WHERE cleaned_at IS NOT NULL"){it.getInt(1)}.single())
     }
 }

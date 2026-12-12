@@ -56,6 +56,11 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
             call.admin()
             call.respond(ApiResponse(data=operationsIO { freemium?.service?.admin() ?: FreemiumAdmin(emptyList(),0) }))
         }
+        post("/freemium/cleanup") {
+            call.admin(true)
+            val rt=freemium ?: throw PremiumProblem(503,"FREEMIUM_NOT_CONFIGURED","Freemium is not configured")
+            call.respond(ApiResponse(data=mapOf("cleaned" to withContext(Dispatchers.IO){rt.service.cleanup()})))
+        }
         get("/freemium/settings") {
             call.admin()
             call.respond(ApiResponse(data=operationsIO { freemium?.service?.store?.settings() ?: FreemiumSettings() }))

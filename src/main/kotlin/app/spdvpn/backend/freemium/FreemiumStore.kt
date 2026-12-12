@@ -17,9 +17,13 @@ class FreemiumStore(val path: Path, private val json: Json) {
         Class.forName("org.sqlite.JDBC")
         tx { c ->
             val version=c.rows("PRAGMA user_version"){it.getInt(1)}.single()
-            require(version in 0..1)
+            require(version in 0..2)
             if(version==0) {
                 val sql=requireNotNull(javaClass.getResource("/db/freemium/001_sessions.sql")).readText()
+                sql.split(';').map(String::trim).filter(String::isNotEmpty).forEach { c.createStatement().use { s -> s.execute(it) } }
+            }
+            if(version<2) {
+                val sql=requireNotNull(javaClass.getResource("/db/freemium/002_cleanup.sql")).readText()
                 sql.split(';').map(String::trim).filter(String::isNotEmpty).forEach { c.createStatement().use { s -> s.execute(it) } }
             }
         }
@@ -36,7 +40,7 @@ class FreemiumStore(val path: Path, private val json: Json) {
     }
     internal fun session(id: String): Session = tx { c -> c.session(id) ?: fmFail(404,"SESSION_MISSING") }
     internal fun Connection.session(id: String): Session? = rows("SELECT * FROM sessions WHERE id=?",id) { r ->
-        Session(r.getString("id"),r.getString("owner"),r.getString("username"),r.getLong("created"),r.getLong("expires"),r.getLong("quota"),r.getLong("used"),r.nullLong("pg_id"),r.getString("state"),r.getInt("applied")==1,r.getInt("reward_count"))
+        Session(r.getString("id"),r.getString("owner"),r.getString("username"),r.getLong("created"),r.getLong("expires"),r.getLong("quota"),r.getLong("used"),r.nullLong("pg_id"),r.getString("state"),r.getInt("applied")==1,r.getInt("reward_count"),r.nullLong("cleaned_at"))
     }.singleOrNull()
     internal fun Connection.limit(bucket: String,max: Int,window: Long,now: Long) {
         exec("DELETE FROM limits WHERE expires<=?",now)
