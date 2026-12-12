@@ -60,3 +60,7 @@ __pycache__/
 *.mobileprovision
 *.mobileconfig
 *.sops.yaml
+
+# Rendered native Freemium provisioning may contain operator IDs/secrets.
+deploy/freemium/generated/
+deploy/freemium/*.private.json

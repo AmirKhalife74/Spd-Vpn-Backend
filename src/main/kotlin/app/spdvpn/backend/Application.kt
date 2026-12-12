@@ -1,6 +1,7 @@
 package app.spdvpn.backend
 
 import app.spdvpn.backend.operations.*
+import app.spdvpn.backend.freemium.*
 import app.spdvpn.backend.freexray.FreeXrayRuntime
 import app.spdvpn.backend.freexray.freeXrayPublicRoutes
 import app.spdvpn.backend.premium.PremiumConfig
@@ -118,13 +119,19 @@ fun Application.module() {
     freeRuntime = freeXray
     service.start(serviceScope)
     freeXray?.start(serviceScope)
-    configureApplication(service, config, json, premium,operations?.first, freeXray)
+    val freemium = FreemiumRuntime.open(System.getenv(), premiumConfig, listOf(config.cachePath,
+        config.healthSnapshotPath,premiumConfig.databasePath,premiumConfig.panelContentPath,
+        java.nio.file.Path.of(System.getenv("PUSH_DATABASE_PATH") ?: "data/push/operations.sqlite"),
+        java.nio.file.Path.of(System.getenv("FREE_XRAY_DATABASE_PATH") ?: "data/free-xray.sqlite")), json)
+    freemium?.start(serviceScope)
+    configureApplication(service, config, json, premium,operations?.first, freeXray, freemium)
 
     monitor.subscribe(ApplicationStopping) {
         serviceScope.cancel()
         httpClient.close()
         operations?.first?.close()
         operations?.second?.close()
+        freemium?.close()
         premium.close()
     }
 }
@@ -136,6 +143,7 @@ fun Application.configureApplication(
     premium: PremiumRuntime? = null,
     operations: OperationsService? = null,
     freeXray: FreeXrayRuntime? = null,
+    freemium: FreemiumRuntime? = null,
 ) {
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
@@ -192,6 +200,7 @@ fun Application.configureApplication(
         exception<ApiBadRequestException> { call, error ->
             call.respondError(HttpStatusCode.BadRequest, "BAD_REQUEST", error.message.orEmpty())
         }
+        exception<FreemiumProblem> { call,error -> call.respondError(HttpStatusCode.fromValue(error.status),error.code,"Freemium request unavailable") }
         exception<ApiNotFoundException> { call, error ->
             call.respondError(HttpStatusCode.NotFound, "NOT_FOUND", error.message.orEmpty())
         }
@@ -231,9 +240,10 @@ fun Application.configureApplication(
             install(CORS, publicCors)
             apiRoutes(service, config.proberSharedSecret, json)
             freeXrayPublicRoutes(freeXray)
+            freemiumRoutes(freemium,operations,json,System.getenv("PUSH_TRUSTED_PROXY_PEERS").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet())
             if (premium != null) premiumPublicRoutes(premium, json,operations,System.getenv("PUSH_TRUSTED_PROXY_PEERS").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet())
         }
-        if (premium != null) premiumRoutes(premium, service, json,operations, freeXray)
+        if (premium != null) premiumRoutes(premium, service, json,operations, freeXray, freemium)
     }
 }
 

@@ -1,0 +1,12 @@
+CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
+CREATE TABLE sessions(id TEXT PRIMARY KEY, owner TEXT NOT NULL, operation TEXT NOT NULL, username TEXT NOT NULL UNIQUE,
+ created INTEGER NOT NULL, expires INTEGER NOT NULL, quota INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+ pg_id INTEGER, state TEXT NOT NULL, applied INTEGER NOT NULL DEFAULT 0, reward_count INTEGER NOT NULL DEFAULT 0,
+ UNIQUE(owner,operation));
+CREATE INDEX sessions_owner ON sessions(owner,created);
+CREATE TABLE offers(nonce_hash TEXT PRIMARY KEY, session_id TEXT NOT NULL, expires INTEGER NOT NULL, consumed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE rewards(transaction_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE limits(bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE daily_bytes(owner TEXT NOT NULL, day INTEGER NOT NULL, bytes INTEGER NOT NULL, PRIMARY KEY(owner,day));
+CREATE TABLE audit(at INTEGER NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL);
+PRAGMA user_version=1;

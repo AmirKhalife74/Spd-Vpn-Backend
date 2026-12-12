@@ -1,0 +1,109 @@
+package app.spdvpn.backend.freemium
+
+import app.spdvpn.backend.applicationJson
+import app.spdvpn.backend.premium.*
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.util.Base64
+import kotlin.test.*
+
+class FreemiumServiceTest {
+    private var now=1_800_000_000_000L
+    private val path=Files.createTempDirectory("freemium-tests").resolve("freemium.sqlite")
+    private val store=FreemiumStore(path,applicationJson())
+    private val pg=FakePg()
+    private val service=FreemiumService(store,pg){now}
+    private val owner="installation-a"
+    private val request=FreemiumStart("operation-key-0001",true)
+    private fun enable(settings:FreemiumSettings=FreemiumSettings(enabled=true,eligibleServers=listOf("server")))=store.save(settings,"fixture",now)
+    @Test fun defaultsAreDisabledAndCannotProvisionPremiumAccounts()=runBlocking<Unit> {
+        assertEquals(503,assertFailsWith<FreemiumProblem>{service.start(owner,request,"fixture")}.status)
+        assertEquals(0,pg.creates)
+        assertFailsWith<IllegalArgumentException>{store.save(FreemiumSettings(enabled=true),"fixture",now)}
+    }
+    @Test fun temporaryQuotaIdempotencyOwnershipAndPersistence()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture");val b=service.start(owner,request,"fixture")
+        assertEquals(a.id,b.id);assertEquals(1,pg.creates)
+        assertEquals(120L,a.remainingSeconds);assertEquals(20_000_000L,a.remainingBytes)
+        assertEquals(now+120_000,pg.user!!.expiresAtEpochMillis);assertEquals(20_000_000L,pg.user!!.quotaBytes)
+        assertEquals(404,assertFailsWith<FreemiumProblem>{service.status(a.id,"other-installation")}.status)
+        assertEquals(a.id,FreemiumService(FreemiumStore(path,applicationJson()),pg){now}.status(a.id,owner).id)
+        assertTrue(pg.user!!.username.startsWith("fm_"));assertTrue(pg.user!!.note!!.startsWith("SPD_FREEMIUM:"))
+    }
+    @Test fun verifiedRewardAndRenewalKeepCredentialsAndUseAbsoluteQuota()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture");val credential=pg.user!!.username
+        val offer=service.offer(a.id,owner);pg.user=pg.user!!.copy(usedBytes=3_000_000)
+        service.reward(VerifiedReward("transaction1",offer.customData,now))
+        val first=service.status(a.id,owner)
+        assertEquals(1800L,first.remainingSeconds);assertEquals(250_000_000L,first.remainingBytes)
+        assertEquals(credential,pg.user!!.username);assertEquals(1,pg.creates);assertEquals(1,first.rewardCount)
+        service.reward(VerifiedReward("transaction1",offer.customData,now));assertEquals(1,service.status(a.id,owner).rewardCount)
+        assertFailsWith<FreemiumProblem>{service.reward(VerifiedReward("transaction2",offer.customData,now))}
+        val next=service.offer(a.id,owner);pg.user=pg.user!!.copy(usedBytes=10_000_000)
+        service.reward(VerifiedReward("transaction3",next.customData,now))
+        assertEquals(260_000_000L,pg.user!!.quotaBytes);assertEquals(2,service.status(a.id,owner).rewardCount)
+    }
+    @Test fun lostRemoteUpdateIsRetriedWithoutDoubleGrant()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture");val offer=service.offer(a.id,owner)
+        pg.fail=true
+        assertFailsWith<IllegalStateException>{service.reward(VerifiedReward("transaction",offer.customData,now))}
+        assertFalse(store.session(a.id).applied)
+        pg.fail=false;service.reward(VerifiedReward("transaction",offer.customData,now))
+        assertEquals(1,service.status(a.id,owner).rewardCount);assertEquals(250_000_000L,pg.user!!.quotaBytes)
+    }
+    @Test fun trafficTimeAndDisabledSwitchStopOnlyOwnedCredential()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture")
+        pg.user=pg.user!!.copy(usedBytes=20_000_000)
+        assertEquals(0L,service.status(a.id,owner).remainingBytes);assertEquals("disabled",pg.user!!.status)
+        assertFailsWith<FreemiumProblem>{service.profile(a.id,owner)}
+        enable(FreemiumSettings(enabled=false));service.reconcile();assertEquals("disabled",pg.user!!.status)
+    }
+    @Test fun expiryAndDailyLimitsAreNotClientControlled()=runBlocking<Unit> {
+        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailySessions=1))
+        val a=service.start(owner,request,"fixture");now+=121_000
+        assertEquals(0L,service.status(a.id,owner).remainingSeconds)
+        assertFailsWith<FreemiumProblem>{service.profile(a.id,owner)}
+        assertEquals(429,assertFailsWith<FreemiumProblem>{service.start(owner,request.copy(operation="operation-key-0002"),"fixture")}.status)
+    }
+    @Test fun dailyGrantBudgetAndRewardCountBlockOffersBeforeLoadingAnotherAd()=runBlocking<Unit> {
+        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailyRewards=1,dailyGrantedBytes=270_000_000))
+        val a=service.start(owner,request,"fixture");val offer=service.offer(a.id,owner)
+        service.reward(VerifiedReward("first",offer.customData,now))
+        assertEquals(429,assertFailsWith<FreemiumProblem>{service.offer(a.id,owner)}.status)
+    }
+    @Test fun nativeIdentityMismatchNeverUpdatesAnExistingPremiumAccount()=runBlocking<Unit> {
+        enable();pg.user=RemoteUser(100,"fm_"+"a".repeat(28),"active",now+120_000,20_000_000,0,"Premium fixture")
+        // Missing identity maps to a new dedicated user; a reused/mismatching remote is refused during recovery.
+        val a=service.start(owner,request,"fixture")
+        pg.user=pg.user!!.copy(note="Premium fixture")
+        assertEquals(503,assertFailsWith<FreemiumProblem>{service.status(a.id,owner)}.status)
+    }
+
+    @Test fun ssvOriginalBytesSignaturesBindingAndTimestamp() {
+        val pair=KeyPairGenerator.getInstance("EC").apply{initialize(256)}.generateKeyPair()
+        val verifier=AdMobSsv("123456",{if(it==1L)pair.public else null}){now}
+        val raw="ad_network=1&ad_unit=123456&custom_data=${nonce()}&reward_amount=1&reward_item=freemium&timestamp=$now&transaction_id=abcdef"
+        fun sign(value:String):String { val s=Signature.getInstance("SHA256withECDSA");s.initSign(pair.private);s.update(value.toByteArray());return value+"&signature="+Base64.getUrlEncoder().withoutPadding().encodeToString(s.sign())+"&key_id=1" }
+        assertEquals("abcdef",verifier.verify(sign(raw)).transaction)
+        assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw).replace("reward_amount=1","reward_amount=2"))}
+        assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw.replace("ad_unit=123456","ad_unit=999999")))}
+        assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw+"&ad_unit=123456"))}
+        now+=700_000;assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw))}
+    }
+    private class FakePg:PasarGuard {
+        override val configured=true
+        var user:RemoteUser?=null;var creates=0;var fail=false
+        override suspend fun byId(id:Long)=user?.takeIf{it.id==id}
+        override suspend fun byUsername(username:String)=user?.takeIf{it.username==username}
+        override suspend fun create(username:String,marker:String,target:SyncTarget):RemoteUser {
+            creates++;return RemoteUser(100,username,"active",target.expiresAtEpochMillis,target.quotaBytes,0,marker).also{user=it}
+        }
+        override suspend fun update(id:Long,target:SyncTarget):RemoteUser {
+            check(!fail);check(id==100L)
+            return user!!.copy(status=if(target.disabled)"disabled" else "active",expiresAtEpochMillis=target.expiresAtEpochMillis,quotaBytes=target.quotaBytes).also{user=it}
+        }
+        override suspend fun profiles(id:Long)=emptyList<IssuedProfile>()
+    }
+}

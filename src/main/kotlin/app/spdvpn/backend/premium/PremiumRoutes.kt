@@ -1,6 +1,7 @@
 package app.spdvpn.backend.premium
 
 import app.spdvpn.backend.freexray.*
+import app.spdvpn.backend.freemium.*
 import app.spdvpn.backend.operations.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,7 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import app.spdvpn.backend.panel.*
 
-fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: Json, operations:OperationsService? = null, freeXray: FreeXrayRuntime? = null) {
+fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: Json, operations:OperationsService? = null, freeXray: FreeXrayRuntime? = null, freemium: FreemiumRuntime? = null) {
     val service = runtime.service
     val security = service.security
     val config = runtime.config
@@ -51,6 +52,22 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     get("/admin/styles.css") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("styles.css", ContentType.Text.CSS) }
     route("/admin/api") {
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
+        get("/freemium") {
+            call.admin()
+            call.respond(ApiResponse(data=operationsIO { freemium?.service?.admin() ?: FreemiumAdmin(emptyList(),0) }))
+        }
+        get("/freemium/settings") {
+            call.admin()
+            call.respond(ApiResponse(data=operationsIO { freemium?.service?.store?.settings() ?: FreemiumSettings() }))
+        }
+        put("/freemium/settings") {
+            val actor=call.admin(true).username
+            val settings=call.smallBody<FreemiumSettings>(json)
+            val rt=freemium ?: throw PremiumProblem(503,"FREEMIUM_NOT_CONFIGURED","Freemium is not configured")
+            val saved=try { withContext(Dispatchers.IO) { rt.saveSettings(settings,actor,System.currentTimeMillis()) } }
+                catch(_:IllegalArgumentException){throw PremiumProblem(400,"FREEMIUM_SETTINGS_INVALID","Invalid Freemium settings")}
+            call.respond(ApiResponse(data=saved))
+        }
         get("/free-xray/pool") {
             call.admin()
             call.respond(ApiResponse(data=operationsIO { freeXray?.catalog?.poolStats(System.currentTimeMillis()) }))

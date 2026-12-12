@@ -13,6 +13,11 @@ class ServerInstallations(private val db: OperationsDatabase,private val now: ()
         exec("INSERT INTO installation_credentials(installation_hash,credential_hash,updated) VALUES(?,?,?)",hash(id),hash(key),now())
         IssuedInstallation(id,key)
     }
+    /** Reuses anonymous possession proof without enabling notifications or marketing. */
+    fun activateForFreemium(id: String,key: String?) = db.transaction {
+        verifyInside(id,key)
+        exec("UPDATE installation_credentials SET activated=1,updated=? WHERE installation_hash=?",now(),hash(id))
+    }
     fun verify(id: String,key: String?) = db.transaction { verifyInside(id,key) }
     internal fun OperationsDatabase.verifyInside(id: String,key: String?) {
         if(key==null || !key.matches(Regex("[A-Za-z0-9_-]{43}"))) fail(401,"INSTALLATION_CREDENTIAL_REQUIRED")

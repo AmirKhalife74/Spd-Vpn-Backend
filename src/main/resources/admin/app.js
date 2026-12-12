@@ -1,7 +1,7 @@
 "use strict";
 // Reuses the existing same-origin, static Ktor panel structure. Remote text is never HTML.
 const $ = id => document.getElementById(id);
-const titles = {notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"نمای کلی",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
+const titles = {freemium:"فریمیوم / Freemium",notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"نمای کلی",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
 let csrf = "", generation = 0, detailTimer, toastTimer, currentPage = "dashboard";
 const fa = new Intl.NumberFormat("fa-IR");
 const date = value => value == null ? "بدون انقضای زمانی" : new Date(value).toLocaleString("fa-IR");
@@ -86,7 +86,7 @@ async function navigate() {
   $("page-title").textContent=titles[page]||titles.dashboard;
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("active",a.dataset.page===(page==="user"?"users":page)));
   render([text("div","در حال دریافت داده…","loading")],expected);
-  try{await ({dashboard:()=>dashboard(expected),users:()=>users(expected),user:()=>user(id,expected),plans:()=>plans(expected),free:()=>free(expected),audit:()=>audit(expected),notifications:()=>notifications(expected),operations:()=>operations(expected),content:()=>content(expected)})[page]?.();}
+  try{await ({freemium:()=>freemiumPage(expected),dashboard:()=>dashboard(expected),users:()=>users(expected),user:()=>user(id,expected),plans:()=>plans(expected),free:()=>free(expected),audit:()=>audit(expected),notifications:()=>notifications(expected),operations:()=>operations(expected),content:()=>content(expected)})[page]?.();}
   catch(e){render([text("div",e.message,"error-box"),button("تلاش دوباره",navigate)],expected);}
 }
 async function dashboard(g) {
@@ -485,6 +485,22 @@ function showAnnouncement(item) {
   document.body.append(dialog);
   dialog.showModal();
 }
+
+const fmCopy={en:{title:"Freemium",settings:"Quotas and access",enabled:"Enable Freemium",temporarySeconds:"Temporary seconds",temporaryBytes:"Temporary bytes",rewardedSeconds:"Rewarded seconds",rewardedBytes:"Rewarded bytes",dailySessions:"Daily temporary sessions per installation",dailyRewards:"Daily rewards per installation",dailyGrantedBytes:"Daily granted bytes per installation",dailyGlobalSessions:"Daily global session limit",maxActiveSessions:"Maximum active sessions",eligibleServers:"Eligible logical server IDs (comma-separated)",save:"Save",active:"Active quota sessions",sessions:"Recent sessions",used:"Observed server traffic (bytes)",id:"Session",state:"State",time:"Remaining seconds",bytes:"Remaining bytes",pending:"Quota applied",note:"Disabled by default. Separate restricted PasarGuard administrator/groups and a separate Rewarded Ad Unit with signed SSV are required. No Premium credentials are reused. Server time and traffic limits apply independently. Disabling ends Freemium access during reconciliation; Free and Premium are unaffected."},
+fa:{title:"فریمیوم",settings:"سهمیه و دسترسی",enabled:"فعال‌سازی فریمیوم",temporarySeconds:"ثانیهٔ موقت",temporaryBytes:"بایت موقت",rewardedSeconds:"ثانیهٔ پاداش",rewardedBytes:"بایت پاداش",dailySessions:"اتصال موقت روزانه برای هر نصب",dailyRewards:"پاداش روزانه برای هر نصب",dailyGrantedBytes:"حجم اعطایی روزانه برای هر نصب (بایت)",dailyGlobalSessions:"سقف کل اتصال‌های روزانه",maxActiveSessions:"حداکثر اتصال فعال",eligibleServers:"شناسهٔ منطقی سرورهای مجاز (با ویرگول جدا کنید)",save:"ذخیره",active:"نشست‌های دارای سهمیهٔ فعال",sessions:"نشست‌های اخیر",used:"ترافیک مشاهده‌شدهٔ سرور (بایت)",id:"نشست",state:"وضعیت",time:"ثانیهٔ باقی‌مانده",bytes:"بایت باقی‌مانده",pending:"اعمال سهمیه",note:"پیش‌فرض غیرفعال است. مدیر و گروه‌های محدود و مستقل PasarGuard و واحد تبلیغ پاداشی جدا با تأیید امضاشدهٔ سرور لازم است. اعتبارنامهٔ پرمیوم استفاده نمی‌شود. محدودیت زمان و حجم مستقل اعمال می‌شوند. غیرفعال‌سازی هنگام همگام‌سازی دسترسی فریمیوم را می‌بندد؛ رایگان و پرمیوم تغییری نمی‌کنند."}};
+async function freemiumPage(g){
+ const lang=fxLanguage,t=fmCopy[lang],settings=await api("freemium/settings"),stats=await api("freemium");
+ const language=node("select",{ariaLabel:"Language / زبان",onchange:async e=>{fxLanguage=e.target.value;await freemiumPage(g);}},[node("option",{value:"fa",text:"فارسی"}),node("option",{value:"en",text:"English"})]);language.value=lang;
+ const limits=[["temporarySeconds",30,120],["temporaryBytes",1000000,20000000],["rewardedSeconds",60,7200],["rewardedBytes",1000000,1000000000],["dailySessions",1,20],["dailyRewards",1,48],["dailyGrantedBytes",1000000,50000000000],["dailyGlobalSessions",1,10000],["maxActiveSessions",1,200]];
+ render([node("div",{className:"fx-area stack",dir:lang==="fa"?"rtl":"ltr"},[language,text("h2",t.title),notice(t.note),card(t.settings,[form([
+  node("label",{},[node("input",{type:"checkbox",name:"enabled",checked:settings.enabled}),t.enabled]),
+  ...limits.map(([key,min,max])=>field(t[key],key,"number",settings[key],{required:true,min,max,step:1})),
+  field(t.eligibleServers,"eligibleServers","text",settings.eligibleServers.join(","))],t.save,async data=>{
+   const value={...settings,enabled:data.has("enabled"),eligibleServers:String(data.get("eligibleServers")).split(",").map(x=>x.trim()).filter(Boolean)};
+   for(const [key] of limits)value[key]=Number(data.get(key));await api("freemium/settings","PUT",value);await freemiumPage(g);
+  })]),card(t.sessions,[details([[t.active,stats.activeSessions],[t.used,stats.totalUsedBytes]]),table([t.id,t.state,t.time,t.bytes,t.used,t.pending],stats.sessions.map(s=>[s.id.slice(0,8),s.state,s.remainingSeconds,s.remainingBytes,s.usedBytes,String(s.quotaApplied)]))])])],g);
+}
+
 $("login-form").addEventListener("submit",async event=>{
   event.preventDefault();const f=event.currentTarget,b=f.querySelector("button");if(b.disabled)return;generation++;b.disabled=true;$("login-error").textContent="";
   try{const session=await api("login","POST",{username:f.elements.username.value,password:f.elements.password.value});showWorkspace(session);}
