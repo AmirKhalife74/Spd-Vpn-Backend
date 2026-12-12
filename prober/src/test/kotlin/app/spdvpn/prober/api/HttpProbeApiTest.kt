@@ -33,6 +33,7 @@ class HttpProbeApiTest {
         val client = mockClient { request ->
             requests += request.url.encodedPath
             when (request.url.encodedPath) {
+                "/v2/free/provider" -> respondJson("""{"success":true,"data":{"vpnGateProbingEnabled":true}}""")
                 "/v1/servers" -> respondJson(SERVERS_JSON)
                 "/v1/servers/server-1/config" -> respondJson(CONFIG_JSON)
                 "/internal/v1/probe-results" -> {
@@ -66,7 +67,7 @@ class HttpProbeApiTest {
         )
         assertFalse("latencyMs" in reportBody)
         assertEquals(
-            listOf("/v1/servers", "/v1/servers/server-1/config", "/internal/v1/probe-results"),
+            listOf("/v2/free/provider", "/v1/servers", "/v2/free/provider", "/v1/servers/server-1/config", "/internal/v1/probe-results"),
             requests,
         )
         assertEquals(listOf(0L, 1_100L), sleeper.delays)
@@ -76,6 +77,7 @@ class HttpProbeApiTest {
     fun `server ids are URL path encoded`() = runBlocking {
         var observedPath = ""
         val client = mockClient { request ->
+            if (request.url.encodedPath == "/v2/free/provider") return@mockClient respondJson("""{"success":true,"data":{"vpnGateProbingEnabled":true}}""")
             observedPath = request.url.encodedPath
             respondJson(CONFIG_JSON.replace("server-1", "server/with space"))
         }
@@ -108,6 +110,17 @@ class HttpProbeApiTest {
         val failure = assertFailsWith<ApiInfrastructureException> { api.fetchServers() }
 
         assertEquals("MALFORMED_API_RESPONSE", failure.reasonCode)
+    }
+
+    @Test fun `administrative pause prevents catalog and config requests`() = runBlocking {
+        val paths = mutableListOf<String>()
+        val api = api(mockClient { request ->
+            paths += request.url.encodedPath
+            respondJson("""{"success":true,"data":{"vpnGateProbingEnabled":false}}""")
+        }).first
+        assertTrue(api.fetchServers().isEmpty())
+        assertEquals("PROBING_DISABLED", assertFailsWith<ApiInfrastructureException> { api.fetchServerConfig("server-1") }.reasonCode)
+        assertEquals(listOf("/v2/free/provider", "/v2/free/provider"), paths)
     }
 
     @Test

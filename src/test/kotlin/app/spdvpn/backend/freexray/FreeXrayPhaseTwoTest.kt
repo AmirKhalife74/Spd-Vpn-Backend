@@ -32,6 +32,33 @@ class FreeXrayPhaseTwoTest {
         "1234", "xtls-rprx-vision", "")
     private val success = ProbeOutcome.Passed(ProbeMetrics(250, 256_000, 3, "JP"), "1.1.1.1")
 
+    @Test fun globalPauseIsPersistedAndDoesNotDeleteProfilesOrSourceApproval(): Unit = runBlocking {
+        val catalog = catalog()
+        val source = seed(catalog)
+        val candidate = catalog.candidates(10).single()
+        catalog.recordProbe(candidate, 11, 12, success)
+        val before = catalog.sources(13).single()
+        val paused = catalog.settings().copy(freeProvider="VPN_GATE", xrayCollectionEnabled=false,
+            xrayProbingEnabled=false, xrayPublicationEnabled=false)
+        catalog.saveSettings(paused, "fixture-admin", 14)
+        assertEquals(paused, catalog.settings())
+        assertEquals("DISABLED", catalog.fetchRequestStatus(source.id, 15))
+        assertFalse(catalog.beginFetch(source, 1_000_000, "collector"))
+        assertTrue(catalog.claimCandidates(15, 2, false).isEmpty())
+        assertFalse(catalog.isCurrent(candidate, 15))
+        assertTrue(catalog.published(15).isEmpty())
+        var fetched = false
+        FreeXrayCollector(catalog, { _: String -> fetched=true; byteArrayOf() }, { 15L }).collect()
+        FreeXrayProber(catalog, { error("Paused prober executed") }, { 15L }, {}).sweep()
+        assertFalse(fetched)
+        assertEquals(before.state, catalog.sources(15).single().state)
+        assertEquals(before.id, catalog.sources(15).single().id)
+        assertEquals(1,catalog.candidates(15).size)
+        catalog.saveSettings(paused.copy(xrayPublicationEnabled=true, xrayProbingEnabled=true), "fixture-admin",16)
+        assertEquals(1,catalog.published(17).size)
+        assertTrue(catalog.published(12+HEALTH_TTL_MS).isEmpty())
+    }
+
     @Test fun stoppingCollectionDoesNotStopProbingAndStoppingProbingDoesNotRevokeFreshPublication() {
         val catalog = catalog()
         val source = seed(catalog)

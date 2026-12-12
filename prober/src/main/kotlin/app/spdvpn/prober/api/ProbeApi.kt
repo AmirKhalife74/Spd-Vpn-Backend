@@ -30,6 +30,9 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
+@kotlinx.serialization.Serializable
+private data class ProviderControl(val vpnGateProbingEnabled: Boolean)
+
 interface ProbeApi {
     suspend fun fetchServers(): List<ProbeServer>
 
@@ -49,7 +52,19 @@ class HttpProbeApi(
     private val configRequestGate: ConfigRequestGate,
     private val client: HttpClient = createClient(),
 ) : ProbeApi, AutoCloseable {
+    private suspend fun probingEnabled(): Boolean {
+        val response = client.get("$baseUrl/v2/free/provider") {
+            timeout { requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS }
+        }
+        ensureSuccess(response.status)
+        return decodeJsonResponse<ApiResponse<ProviderControl>>(response, 4096).let {
+            requireSuccessfulEnvelope(it.success)
+            it.data.vpnGateProbingEnabled
+        }
+    }
+
     override suspend fun fetchServers(): List<ProbeServer> = apiCall {
+        if (!probingEnabled()) return@apiCall emptyList()
         val allServers = mutableListOf<ProbeServer>()
         var offset = 0
         var pageCount = 0
@@ -86,6 +101,7 @@ class HttpProbeApi(
     }
 
     override suspend fun fetchServerConfig(serverId: String): String = apiCall {
+        if (!probingEnabled()) throw ApiInfrastructureException("PROBING_DISABLED")
         configRequestGate.awaitTurn()
         val encodedId = serverId.encodeURLPathPart()
         val response = client.get("$baseUrl/v1/servers/$encodedId/config") {

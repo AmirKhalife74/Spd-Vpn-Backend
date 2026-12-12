@@ -4,6 +4,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class FreeXraySettings(
+    val freeProvider: String = "XRAY",
+    val vpnGateCollectionEnabled: Boolean = true,
+    val vpnGateProbingEnabled: Boolean = true,
+    val xrayCollectionEnabled: Boolean = true,
+    val xrayProbingEnabled: Boolean = true,
+    val xrayPublicationEnabled: Boolean = true,
     val poolCapacity: Int = 50,
     val poolRefillThreshold: Int = 40,
     val poolRevalidationMinutes: Int = 5,
@@ -19,6 +25,7 @@ data class FreeXraySettings(
     val minDownloadBytesPerSecond: Int = 32_768,
 ) {
     fun validate() {
+        require(freeProvider in setOf("VPN_GATE", "XRAY"))
         require(poolCapacity in 1..500)
         require(poolRefillThreshold in 1..poolCapacity)
         require(poolRevalidationMinutes in 1..60)

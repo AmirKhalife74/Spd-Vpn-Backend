@@ -86,6 +86,7 @@ class FreeXrayCollector(
     suspend fun collect(sourceId: String? = null, actor: String = "collector") = sweepLock.withLock {
         withContext(Dispatchers.IO) {
             val settings = catalog.settings()
+            if (!settings.xrayCollectionEnabled) return@withContext
             val coroutine = currentCoroutineContext()
             for (source in catalog.approved().filter { sourceId == null || it.id == sourceId }) {
                 if (!catalog.beginFetch(source, now(), actor)) continue

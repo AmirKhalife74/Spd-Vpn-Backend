@@ -77,6 +77,8 @@ class FreeXrayRuntime private constructor(
     }
 }
 
+@Serializable data class FreeProviderStatus(val provider: String, val vpnGateProbingEnabled: Boolean)
+
 @Serializable data class FreeXraySourceCreated(val id: String)
 @Serializable data class FreeXraySourceList(val enabled: Boolean, val sources: List<FreeXraySourceView>)
 @Serializable data class FreeXraySourceUpdated(val updated: Boolean = true)
@@ -93,6 +95,12 @@ class FreeXrayRuntime private constructor(
 )
 
 fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
+    get("/v2/free/provider") {
+        call.response.header(HttpHeaders.CacheControl, "no-store")
+        val settings = withContext(Dispatchers.IO) { runtime?.catalog?.settings() }
+        call.respond(ApiResponse(data = FreeProviderStatus(settings?.freeProvider ?: "VPN_GATE",
+            settings?.vpnGateProbingEnabled ?: true)))
+    }
     post("/v2/free/client-health") {
         call.response.header(HttpHeaders.CacheControl, "no-store")
         try {

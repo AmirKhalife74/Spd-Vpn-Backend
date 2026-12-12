@@ -316,13 +316,26 @@ async function free(g) {
   pool?card(fxText("poolTitle"),[node("div",{id:"fx-pool"},fxPoolDetails(pool))]):null,
   xray.enabled?freeXraySources(xray.sources,g):notice(fxText("empty")),
   xray.enabled?card(fxText("clientHealth"),[node("div",{id:"fx-client-health",className:"fx-source-list"},fxClientHealthCards(health))]):null,
+  settings?freeProviderSettings(settings,g):null,
   settings?freeXraySettings(settings,g):null
  ].filter(Boolean));render([area],g);$("page-title").textContent=fxText("title");fxSchedule(g);
 }
+function freeProviderSettings(settings,g){
+ const flags=["vpnGateCollectionEnabled","vpnGateProbingEnabled","xrayCollectionEnabled","xrayProbingEnabled","xrayPublicationEnabled"];
+ const provider=selectField(fxText("freeProvider"),"freeProvider",[["VPN_GATE","VPN Gate"],["XRAY","Free Xray"]]);
+ provider.querySelector("select").value=settings.freeProvider;
+ return card(fxText("providerControls"),[form([provider,...flags.map(key=>node("label",{},[
+  node("input",{type:"checkbox",name:key,checked:settings[key]}),fxText(key)])),text("p",fxText("providerNote"),"muted")],fxText("save"),async data=>{
+  const values={...settings,freeProvider:data.get("freeProvider")};for(const key of flags)values[key]=data.has(key);
+  await fxApi("free-xray/settings","PUT",values);toast(fxText("saved"));await free(g);
+ })]);
+}
+Object.assign(fxCopy.en,{providerControls:"Free provider and workers",freeProvider:"Default Free provider",vpnGateCollectionEnabled:"VPN Gate collection",vpnGateProbingEnabled:"VPN Gate probing",xrayCollectionEnabled:"Free Xray collection",xrayProbingEnabled:"Free Xray probing",xrayPublicationEnabled:"Free Xray publication",providerNote:"Changes apply to future connections and work. Existing tunnels and source permissions are preserved. Paused Xray profiles must pass fresh health checks before publication resumes."});
+Object.assign(fxCopy.fa,{providerControls:"ارائه‌دهندهٔ رایگان و پردازش‌ها",freeProvider:"ارائه‌دهندهٔ پیش‌فرض رایگان",vpnGateCollectionEnabled:"جمع‌آوری VPN Gate",vpnGateProbingEnabled:"بررسی VPN Gate",xrayCollectionEnabled:"جمع‌آوری Xray رایگان",xrayProbingEnabled:"بررسی Xray رایگان",xrayPublicationEnabled:"انتشار Xray رایگان",providerNote:"تغییرات برای اتصال‌ها و کارهای بعدی اعمال می‌شود. تونل فعال و مجوز منابع حفظ می‌شود. پس از توقف، انتشار Xray نیازمند تأیید سلامت تازه است."});
 function freeXraySettings(settings,g){
  const limits=[["poolCapacity",1,500],["poolRefillThreshold",1,500],["poolRevalidationMinutes",1,60],["poolVerifiedRevalidationMinutes",1,60],["poolQuarantineMinutes",1,15],["maxFeedBytes",65536,8388608],["maxFeedRows",100,30000],["collectionIntervalMinutes",10,60],["probeConcurrency",1,4],["probesPerSweep",2,16],["newProbesPerSweep",1,4],["maxLatencyMs",100,5000],["minDownloadBytesPerSecond",32768,10485760]];
  return card(fxText("settings"),[form(limits.map(([key,min,max])=>field(fxText(key),key,"number",settings[key],{required:true,min,max,step:1})),fxText("save"),async data=>{
-  await fxApi("free-xray/settings","PUT",Object.fromEntries(limits.map(([key])=>[key,Number(data.get(key))])));toast(fxText("saved"));await free(g);
+  await fxApi("free-xray/settings","PUT",{...settings,...Object.fromEntries(limits.map(([key])=>[key,Number(data.get(key))]))});toast(fxText("saved"));await free(g);
  })]);
 }
 Object.assign(fxCopy.en,{poolTitle:"Healthy Server Pool",poolCapacity:"Pool capacity",poolRefillThreshold:"Refill below healthy count",poolRevalidationMinutes:"Health recheck interval (minutes)",poolVerifiedRevalidationMinutes:"Client-verified recheck interval (minutes)",poolQuarantineMinutes:"Failure confirmation interval (minutes)",poolHealthy:"Healthy endpoints",poolRetained:"Retained slots",poolQuarantined:"Quarantined, awaiting confirmation",poolConfirmed:"Confirmed failures",poolVerified:"Client Verified endpoints",poolDue:"Due rechecks",poolDiscovering:"Discovery / new candidate probes",poolNote:"At capacity, new discovery pauses. Retained profiles still receive health checks and source-validity refreshes. Two separate failed server-probe rounds release a slot; client failures never remove a server."});

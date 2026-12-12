@@ -16,6 +16,23 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
 class CatalogServiceTest {
+    @Test fun `runtime pause and resume retains legacy catalog`() = runBlocking {
+        var enabled = true
+        var fetches = 0
+        val service = CatalogService(source=VpnGateSource { fetches++; vpnGateCsv() },
+            parser=VpnGateCsvParser(), cacheStore=InMemoryCatalogCacheStore(),
+            refreshInterval=5.minutes,maxStaleAge=5.minutes,runtimeCollectionEnabled={enabled})
+        assertIs<RefreshResult.Success>(service.refresh())
+        val snapshot=service.currentSnapshot()
+        enabled=false
+        assertIs<RefreshResult.Failure>(service.refresh())
+        assertEquals(1,fetches)
+        assertEquals(snapshot,service.currentSnapshot())
+        enabled=true
+        assertIs<RefreshResult.Success>(service.refresh())
+        assertEquals(2,fetches)
+    }
+
     @Test fun `disabled collection retains cached legacy catalog without fetching`() = runBlocking {
         val cached = VpnGateCsvParser().parse(vpnGateCsv())
         val service = CatalogService(

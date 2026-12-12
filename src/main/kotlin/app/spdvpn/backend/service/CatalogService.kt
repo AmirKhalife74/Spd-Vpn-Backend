@@ -53,6 +53,7 @@ class CatalogService(
         clock = clock,
     ),
     private val collectionEnabled: Boolean = true,
+    private val runtimeCollectionEnabled: () -> Boolean = { true },
 ) {
     private val snapshot = AtomicReference<CatalogSnapshot?>()
     private val refreshMutex = Mutex()
@@ -108,7 +109,7 @@ class CatalogService(
     }
 
     private suspend fun refreshLocked(): RefreshResult {
-        if (!collectionEnabled) return RefreshResult.Failure("VPN Gate collection disabled")
+        if (!collectionEnabled || !runtimeCollectionEnabled()) return RefreshResult.Failure("VPN Gate collection disabled")
         val attemptAt = clock()
         lastRefreshAttempt.set(attemptAt)
 

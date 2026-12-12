@@ -138,6 +138,7 @@ class FreeXrayCatalog(
     }
 
     fun fetchRequestStatus(id: String, now: Long): String = tx { db ->
+        if (!db.readSettings().xrayCollectionEnabled) return@tx "DISABLED"
         val row = db.rows("SELECT state,collection_enabled,last_fetch_at FROM sources WHERE id=?", id) {
             Triple(it.getString(1), it.getInt(2), it.nullLong("last_fetch_at"))
         }.singleOrNull() ?: return@tx "MISSING"
@@ -152,6 +153,7 @@ class FreeXrayCatalog(
     }
 
     internal fun beginFetch(source: ApprovedSource, now: Long, actor: String): Boolean = tx { db ->
+        if (!db.readSettings().xrayCollectionEnabled) return@tx false
         val plan=pool.reconcile(db,now)
         if(!plan.discovering && db.rows("SELECT count(*) FROM healthy_pool WHERE source_id=? AND failures<2",source.id){it.getInt(1)}.single()==0)return@tx false
         val cutoff = now - db.readSettings().collectionIntervalMinutes * 60_000L
@@ -328,6 +330,7 @@ class FreeXrayCatalog(
     }
 
     internal fun claimCandidates(now: Long, limit: Int, newcomers: Boolean): List<FreeXrayCandidate> = tx { db ->
+        if (!db.readSettings().xrayProbingEnabled) return@tx emptyList()
         require(limit in 1..4)
         val plan=pool.reconcile(db,now)
         val retained=db.eligibleRows(now,queue=true,newcomers=newcomers,limit=500,poolMode=1)
@@ -347,6 +350,7 @@ class FreeXrayCatalog(
     }
 
     internal fun isCurrent(candidate: FreeXrayCandidate, now: Long): Boolean = tx { db ->
+        if (!db.readSettings().xrayProbingEnabled) return@tx false
         db.eligibleRows(now, candidate.endpointId).any {
             it.source == candidate.sourceId && it.revision == candidate.revision &&
                 (candidate.leaseUntil == null || it.leaseUntil == candidate.leaseUntil && it.leaseUntil > now)
@@ -354,6 +358,7 @@ class FreeXrayCatalog(
     }
 
     internal fun published(now: Long): List<Pair<FreeXrayCandidate, Int>> = tx { db ->
+        if (!db.readSettings().xrayPublicationEnabled) return@tx emptyList()
         pool.reconcile(db,now)
         val signals = clientHealth.signals(db,now).associateBy { it.endpointId to it.revision }
         db.eligibleRows(now, limit = 500, publication = db.readSettings(),poolMode=1).asSequence()

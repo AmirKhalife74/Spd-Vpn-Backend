@@ -54,6 +54,7 @@ internal class FreeXrayProber(
 
     suspend fun sweep() = sweepLock.withLock {
         val settings = withContext(Dispatchers.IO) { catalog.settings() }
+        if (!settings.xrayProbingEnabled) return@withLock
         val discovering = withContext(Dispatchers.IO) { catalog.poolStats(clock.nowEpochMillis()).discovering }
         val knownBudget = if(discovering) settings.probesPerSweep - settings.newProbesPerSweep else settings.probesPerSweep
         var budget = settings.probesPerSweep

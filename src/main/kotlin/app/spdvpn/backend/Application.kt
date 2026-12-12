@@ -75,8 +75,10 @@ fun Application.module() {
             socketTimeoutMillis = config.fetchTimeout.inWholeMilliseconds
         }
     }
+    var freeRuntime: FreeXrayRuntime? = null
     val service = CatalogService(
         collectionEnabled = config.vpnGateCollectionEnabled,
+        runtimeCollectionEnabled = { freeRuntime?.catalog?.settings()?.vpnGateCollectionEnabled != false },
         source = HttpVpnGateSource(httpClient, config.sourceUrl),
         parser = VpnGateCsvParser(),
         htmlSource = HttpVpnGateHtmlSource(httpClient, config.htmlUrl),
@@ -93,7 +95,6 @@ fun Application.module() {
     require(listOf(config.cachePath, config.healthSnapshotPath, premiumConfig.databasePath, premiumConfig.panelContentPath)
         .map { it.toAbsolutePath().normalize() }.distinct().size == 4) { "Catalog, health, panel, and account storage paths must differ" }
     val premium = runBlocking { PremiumRuntime.open(premiumConfig) }
-    service.start(serviceScope)
     premium.start(serviceScope)
     val operations=try {
         val operationPath=java.nio.file.Path.of(System.getenv("PUSH_DATABASE_PATH") ?: "data/push/operations.sqlite").toAbsolutePath().normalize()
@@ -114,6 +115,8 @@ fun Application.module() {
         environment.log.error("FREE_XRAY_CONFIGURATION_UNAVAILABLE")
         null
     }
+    freeRuntime = freeXray
+    service.start(serviceScope)
     freeXray?.start(serviceScope)
     configureApplication(service, config, json, premium,operations?.first, freeXray)
 
