@@ -32,7 +32,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
         !store.settings().enabled -> "DISABLED"
         else -> s.state
     },now(),s.expires,
-        ((s.expires-now()).coerceAtLeast(0)+999)/1000,(s.quota-s.used).coerceAtLeast(0),s.used,s.rewardCount,s.applied)
+        ((s.expires-now()).coerceAtLeast(0)+999)/1000,(s.quota-s.used).coerceAtLeast(0),s.used,s.rewardCount,s.applied,s.quota)
     private suspend fun apply(s: Session): Session {
         if(s.cleanedAt!=null)return s
         var user=if(s.pgId==null) pg.byUsername(s.username) else pg.byId(s.pgId)
@@ -46,7 +46,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
         if(result.id!=r.id || result.username!=s.username || result.note!="SPD_FREEMIUM:${s.id}" ||
             result.quotaBytes!=s.quota || result.expiresAtEpochMillis?.let { it<=s.expires && it>s.expires-1000 }!=true ||
             disabled && result.status!="disabled")fmFail(503,"FREEMIUM_QUOTA_UNCONFIRMED")
-        store.tx { it.exec("UPDATE sessions SET applied=1,used=max(used,?) WHERE id=?",result.usedBytes,s.id) }
+        store.tx { it.exec("UPDATE sessions SET applied=1,used=max(used,?),state=CASE WHEN ?=1 THEN 'STOPPED' ELSE state END WHERE id=?",result.usedBytes,if(disabled)1 else 0,s.id) }
         return store.session(s.id)
     }
     suspend fun start(owner: String, request: FreemiumStart, peer: String): FreemiumView = lock.withLock {
@@ -127,11 +127,16 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
         apply(store.session(id));Unit
     }
     suspend fun reconcile() {
-        val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE cleaned_at IS NULL AND (applied=0 OR (state!='STOPPED' AND expires>?)) ORDER BY applied,created LIMIT 200",now()-120_000){it.getString(1)} }
+        val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE cleaned_at IS NULL AND (applied=0 OR state!='STOPPED') ORDER BY applied,created LIMIT 200"){it.getString(1)} }
         for(id in ids)try { lock.withLock {
             val s=store.session(id)
             if(!s.applied || !store.settings().enabled || s.expires<=now() || s.used>=s.quota)apply(s)
-            else { val r=remote(s);store.tx { it.exec("UPDATE sessions SET used=max(used,?) WHERE id=?",r.usedBytes,id) } }
+            else {
+                val r=remote(s)
+                store.tx { it.exec("UPDATE sessions SET used=max(used,?) WHERE id=?",r.usedBytes,id) }
+                val latest=store.session(id)
+                if(latest.used>=latest.quota)apply(latest)
+            }
         }}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}catch(_:Exception){ /* Retain pending target; remote time/traffic caps still apply. */ }
         cleanup()
         store.tx { c ->

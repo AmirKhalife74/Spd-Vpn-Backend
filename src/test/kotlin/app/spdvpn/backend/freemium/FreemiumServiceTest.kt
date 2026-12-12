@@ -60,6 +60,30 @@ class FreemiumServiceTest {
         assertFailsWith<FreemiumProblem>{service.profile(a.id,owner)}
         enable(FreemiumSettings(enabled=false));service.reconcile();assertEquals("disabled",pg.user!!.status)
     }
+    @Test fun revalidationRevokesNewlyObservedExhaustionInSamePass()=runBlocking<Unit> {
+        enable();service.start(owner,request,"fixture")
+        pg.user=pg.user!!.copy(usedBytes=20_000_001)
+        service.reconcile();assertEquals("disabled",pg.user!!.status)
+    }
+    @Test fun expiredSessionIsExplicitlyRevokedAfterLongBackendOutage()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture")
+        assertEquals(20_000_000L,a.grantedBytes)
+        now+=600_000
+        service.reconcile()
+        assertEquals("disabled",pg.user!!.status)
+        assertEquals("STOPPED",service.status(a.id,owner).state)
+        assertTrue(store.session(a.id).applied)
+    }
+    @Test fun explicitRevocationRetriesAfterProviderFailureAndPreservesOwnership()=runBlocking<Unit> {
+        enable();val a=service.start(owner,request,"fixture")
+        pg.fail=true
+        assertFailsWith<IllegalStateException>{service.stop(a.id,owner)}
+        assertFalse(store.session(a.id).applied)
+        assertEquals("STOPPED",store.session(a.id).state)
+        pg.fail=false;service.reconcile()
+        assertEquals("disabled",pg.user!!.status);assertTrue(store.session(a.id).applied)
+        assertEquals(404,assertFailsWith<FreemiumProblem>{service.stop(a.id,"other-owner")}.status)
+    }
     @Test fun expiryAndDailyLimitsAreNotClientControlled()=runBlocking<Unit> {
         enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailySessions=1))
         val a=service.start(owner,request,"fixture");now+=121_000

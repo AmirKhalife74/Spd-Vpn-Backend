@@ -25,9 +25,11 @@ requires another explicit offer acceptance and replaces rather than stacks allow
 Android uses a distinct encrypted installation identity; Freemium enrollment does
 not assert notification consent or register a push token. A pending stop is retained
 for retry; restart/resume uses the same server session and does not mint another trial.
-Native expiration/data limits are intended to remain authoritative if Android disappears.
+Android now adds service-owned hybrid enforcement; backend grants and expiry remain
+authoritative. Native expiration/data limits remain configured as a secondary layer.
 Live installed-provider cutoff verification currently fails; see
-[verification and release blockers](provider-reuse-live-2026-12-12.md). Do not enable
+[verification and release blockers](provider-reuse-live-2026-12-12.md) and
+[hybrid enforcement / live revocation](hybrid-quota-verification-2026-12-12.md). Do not enable
 Freemium until these native enforcement checks pass.
 
 APIs under `/v2/freemium`:

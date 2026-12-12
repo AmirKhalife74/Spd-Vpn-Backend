@@ -23,7 +23,7 @@ import kotlinx.serialization.Serializable
 }
 @Serializable data class FreemiumView(val id: String, val state: String, val serverTime: Long,
     val expiresAt: Long, val remainingSeconds: Long, val remainingBytes: Long, val usedBytes: Long,
-    val rewardCount: Int, val quotaApplied: Boolean)
+    val rewardCount: Int, val quotaApplied: Boolean, val grantedBytes: Long = 0)
 @Serializable data class FreemiumOffer(val customData: String, val expiresAt: Long)
 @Serializable data class FreemiumStart(val operation: String, val accepted: Boolean)
 @Serializable data class FreemiumProfile(val session: FreemiumView, val serverId: String, val xrayJson: String)
