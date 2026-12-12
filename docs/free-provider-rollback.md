@@ -28,3 +28,34 @@ To restore Xray later: approve authorized sources normally, enable collection/pr
 wait for fresh successful server-side qualification, enable publication and select
 `XRAY`. Expired results remain ineligible. Pause VPN Gate via Admin as desired.
 Provider changes never grant source authorization.
+
+## Production restoration — 12 December 2026
+
+Deployed runtime revision `f73558c` to the existing API and VPN Gate worker. The API
+retains its exact mounts/environment apart from the two VPN Gate enable flags.
+Worker concurrency is 1 on the existing VPS, with the existing 25-server sweep budget
+and scheduling/request limits. Both containers use `unless-stopped` restart policies.
+Staging remains stopped. No reverse proxy, Premium relay, auth or Firebase configuration changed.
+
+Protected recovery directory: `/opt/spdvpn/releases/vpngate-restore-20261212`.
+The deployment saved previous images, runtime/Compose configuration and quiescent
+Free/Premium/operations data archives. Archives were extracted into isolated paths;
+all three SQLite integrity checks passed and archive checksums were reverified.
+`python3 /opt/spdvpn/releases/vpngate-restore-20261212/rollback.py` validates recovery
+artifacts without changing production; `--execute` restores the previous API image
+and environment and stops the VPN Gate worker, preserving current database writes.
+Admin provider/worker controls are the normal reversible operational path.
+
+Initial production verification: fresh VPN Gate catalog of 97 records, zero rejected
+source rows, 24 already marked healthy during the first sweep. Free v2 publication
+returns zero profiles and provider reports `VPN_GATE`. API liveness, v1 health/catalog,
+Admin and v2 routes returned 200; Premium's protected server route still rejected
+unauthenticated requests with 401. Local API checks measured 26–68 ms; external
+HTTPS checks measured roughly 550–700 ms from the development network. These are
+samples rather than load-test guarantees.
+
+The switch preserved three source records, 12,624 endpoints, 13,279 source-profile
+records and 41 Healthy Pool records. Live worker logs show successful VPN Gate probes
+and ordinary per-relay failures. Physical-device internet verification remains pending
+because the Note 10 disconnected from ADB during builds; backend probe success is
+not a claim of working phone traffic.
