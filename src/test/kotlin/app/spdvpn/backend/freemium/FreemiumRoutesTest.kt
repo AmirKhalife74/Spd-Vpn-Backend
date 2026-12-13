@@ -62,6 +62,16 @@ class FreemiumRoutesTest {
             val signed="ad_network=1&ad_unit=123456&custom_data=$data&reward_amount=1&reward_item=freemium&timestamp=${premium.now}&transaction_id=http-fixture-transaction"
             val signature=Signature.getInstance("SHA256withECDSA").run{initSign(keys.private);update(signed.toByteArray());Base64.getUrlEncoder().withoutPadding().encodeToString(sign())}
             val callback="$signed&signature=$signature&key_id=1"
+            val setup=signed.replace("ad_unit=123456&","ad_unit=1234567890&")
+                .replace("transaction_id=http-fixture-transaction","transaction_id=console-setup")
+            val setupSignature=Signature.getInstance("SHA256withECDSA").run {
+                initSign(keys.private);update(setup.toByteArray());Base64.getUrlEncoder().withoutPadding().encodeToString(sign())
+            }
+            assertEquals(200,client.get("/v2/freemium/ssv?$setup&signature=$setupSignature&key_id=1").status.value)
+            assertEquals(0,service.status(session,id).rewardCount)
+            assertEquals(20_000_000L,pg.remote!!.quotaBytes)
+            // Setup acknowledgement must not consume this real offer or create a grant.
+
             assertEquals(403,client.get("/v2/freemium/ssv?"+callback.replace("reward_amount=1","reward_amount=2")).status.value)
             assertEquals(200,client.get("/v2/freemium/ssv?$callback").status.value)
             assertEquals(200,client.get("/v2/freemium/ssv?$callback").status.value)

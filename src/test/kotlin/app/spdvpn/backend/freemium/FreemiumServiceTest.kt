@@ -147,6 +147,26 @@ class FreemiumServiceTest {
         assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw+"&ad_unit=123456"))}
         now+=700_000;assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw))}
     }
+    @Test fun signedConsoleSetupIsAcknowledgedWithoutBecomingAReward() {
+        val pair=KeyPairGenerator.getInstance("EC").apply{initialize(256)}.generateKeyPair()
+        val verifier=AdMobSsv("8354168432",{if(it==1L)pair.public else null}){now}
+        fun sign(value:String):String {
+            val sig=Signature.getInstance("SHA256withECDSA");sig.initSign(pair.private);sig.update(value.toByteArray())
+            return value+"&signature="+Base64.getUrlEncoder().withoutPadding().encodeToString(sig.sign())+"&key_id=1"
+        }
+        val setup="ad_network=1&ad_unit=1234567890&reward_amount=1&reward_item=freemium&timestamp=$now&transaction_id=setup"
+        assertNull(verifier.verifyOrSetup(sign(setup)))
+        val misconfigured=AdMobSsv("1234567890",{pair.public}){now}
+        assertNull(misconfigured.verifyOrSetup(sign(setup)))
+        assertFailsWith<FreemiumProblem>{misconfigured.verify(sign(setup))}
+        assertFailsWith<FreemiumProblem>{verifier.verify(sign(setup))}
+        assertFailsWith<FreemiumProblem>{verifier.verifyOrSetup(sign(setup).replace("reward_amount=1","reward_amount=2"))}
+        assertFailsWith<FreemiumProblem>{verifier.verifyOrSetup(sign(setup.replace("ad_unit=1234567890","ad_unit=999999")))}
+        assertFailsWith<FreemiumProblem>{verifier.verifyOrSetup(sign(setup.replace("timestamp=$now","timestamp=${now-700_000}")))}
+        val real=setup.replace("ad_unit=1234567890","ad_unit=8354168432")+"&custom_data="+nonce()
+        assertNotNull(verifier.verifyOrSetup(sign(real)))
+        assertEquals(0,pg.creates)
+    }
     private class FakePg:PasarGuard {
         override val configured=true
         var user:RemoteUser?=null;var creates=0;var fail=false;val deleted=mutableListOf<Long>()

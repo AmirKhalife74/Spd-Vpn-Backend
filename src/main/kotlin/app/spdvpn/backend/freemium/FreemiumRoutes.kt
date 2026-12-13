@@ -57,7 +57,11 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
         post("/sessions/{id}/offer") { val owner=call.owner();call.respond(ApiResponse(data=withContext(Dispatchers.IO){active().service.offer(call.parameters["id"].orEmpty(),owner)})) }
         delete("/sessions/{id}") { val owner=call.owner();withContext(Dispatchers.IO){active().service.stop(call.parameters["id"].orEmpty(),owner)};call.respond(ApiResponse(data=mapOf("stopped" to true))) }
         get("/ssv") {
-            withContext(Dispatchers.IO) { val rt=active();rt.service.reward(rt.ssv.verify(call.request.queryString())) }
+            withContext(Dispatchers.IO) {
+                val rt=active();val reward=rt.ssv.verifyOrSetup(call.request.queryString())
+                if(reward==null)call.application.environment.log.info("Freemium SSV console setup verified; no quota granted")
+                else { rt.service.reward(reward);call.application.environment.log.info("Freemium SSV reward applied") }
+            }
             call.respondText("ok")
         }
     }

@@ -66,3 +66,6 @@ Final automated results: backend 234 tests (zero failures/errors, four skipped),
 Prober 36 (zero failures/errors/skips); Android Direct and Play each 320 tests
 (zero failures/errors, three skipped per variant). Both debug variants compiled.
 Production API/Prober images remained `vpngate-restore-f73558c`, with the API healthy.
+
+
+Dated follow-up: [2026-12-13 physical QA](device-qa-2026-12-13.md). Earlier failed native-enforcement results remain valid; actual Google SSV and Android cutoff are now separately evidenced.

@@ -74,3 +74,6 @@ loopback address. Installation activation occurs once at explicit enrollment; st
 polling verifies possession without modifying notification registration or repeatedly
 writing installation credentials. The separate anonymous credential follows the existing
 180-day server lifetime; native VPN/account retention must be reviewed before release.
+
+
+Dated follow-up: [2026-12-13 physical QA](device-qa-2026-12-13.md). Earlier failed native-enforcement results remain valid; actual Google SSV and Android cutoff are now separately evidenced.

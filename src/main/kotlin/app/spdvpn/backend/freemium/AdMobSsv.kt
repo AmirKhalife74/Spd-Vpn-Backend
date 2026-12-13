@@ -16,7 +16,19 @@ import java.util.Base64
 internal data class VerifiedReward(val transaction: String, val customData: String, val timestamp: Long)
 /** Verifies the original escaped bytes. Never reconstruct the signed query from decoded parameters. */
 class AdMobSsv(private val unit: String, private val keys: (Long)->PublicKey?, private val now: ()->Long=System::currentTimeMillis) {
-    internal fun verify(raw: String): VerifiedReward {
+    internal fun verify(raw: String): VerifiedReward = reward(validated(raw))
+    /** AdMob's signed console URL check uses its placeholder unit. Acknowledge only; never grant. */
+    internal fun verifyOrSetup(raw:String):VerifiedReward? {
+        val values=validated(raw)
+        return if(values["ad_unit"]=="1234567890")null else reward(values)
+    }
+    private fun reward(values:Map<String,String>):VerifiedReward {
+        if(values["ad_unit"]=="1234567890" || values["ad_unit"]!=unit)fmFail(403,"SSV_REWARD_MISMATCH")
+        val transaction=values["transaction_id"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) } ?: fmFail(400,"SSV_INVALID")
+        val data=values["custom_data"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) } ?: fmFail(400,"SSV_INVALID")
+        return VerifiedReward(transaction,data,values.getValue("timestamp").toLong())
+    }
+    private fun validated(raw:String):Map<String,String> {
         if(raw.length !in 50..8192)fmFail(400,"SSV_INVALID")
         val parts=raw.split('&');val values=linkedMapOf<String,String>()
         try { for(part in parts) {
@@ -32,12 +44,10 @@ class AdMobSsv(private val unit: String, private val keys: (Long)->PublicKey?, p
             initVerify(key);update(raw.substring(0,index).toByteArray(Charsets.UTF_8));verify(Base64.getUrlDecoder().decode(signature))
         } }.getOrDefault(false)
         if(!valid)fmFail(403,"SSV_SIGNATURE_INVALID")
-        if(values["ad_unit"]!=unit || values["reward_amount"]!="1" || values["reward_item"]!="freemium")fmFail(403,"SSV_REWARD_MISMATCH")
+        if(values["reward_amount"]!="1" || values["reward_item"]!="freemium")fmFail(403,"SSV_REWARD_MISMATCH")
         val timestamp=values["timestamp"]?.toLongOrNull() ?: fmFail(400,"SSV_INVALID")
         if(timestamp<now()-600_000 || timestamp>now()+60_000)fmFail(403,"SSV_STALE")
-        val transaction=values["transaction_id"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) } ?: fmFail(400,"SSV_INVALID")
-        val data=values["custom_data"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) } ?: fmFail(400,"SSV_INVALID")
-        return VerifiedReward(transaction,data,timestamp)
+        return values
     }
 }
 

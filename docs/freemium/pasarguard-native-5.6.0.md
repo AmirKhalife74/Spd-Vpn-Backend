@@ -78,3 +78,6 @@ Reviewed upstream tag 5.6.0, commit `2b75db15cb0019a00252c59f9d1c34e6082a121f`:
 - https://github.com/PasarGuard/panel/blob/2b75db15cb0019a00252c59f9d1c34e6082a121f/app/jobs/review_users.py
 
 Live verification evidence is recorded separately in `provider-reuse-live-2026-12-12.md`.
+
+
+Dated follow-up: [2026-12-13 physical QA](device-qa-2026-12-13.md). Earlier failed native-enforcement results remain valid; actual Google SSV and Android cutoff are now separately evidenced.
