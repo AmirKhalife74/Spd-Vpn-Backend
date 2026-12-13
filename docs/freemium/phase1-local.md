@@ -9,7 +9,7 @@ Flow: explicit bilingual offer acceptance → anonymous server-issued possession
 credential → idempotent temporary native session → existing Android Xray TUN → real
 1 MiB HTTPS verification (one request, strict 10-second budget, no retries) → separate
 rewarded ad → signed Google SSV → durable absolute native quota update → same tunnel.
-The one-MiB verification is included in the temporary 20 MB allowance. Premium and
+The one-MiB verification is included in the temporary 50 MB allowance. Premium and
 Free verifier behavior is unchanged by the Freemium-specific download check.
 
 Android debug uses Google's rewarded test unit; release requires
@@ -77,3 +77,5 @@ writing installation credentials. The separate anonymous credential follows the 
 
 
 Dated follow-up: [2026-12-13 physical QA](device-qa-2026-12-13.md). Earlier failed native-enforcement results remain valid; actual Google SSV and Android cutoff are now separately evidenced.
+
+Trial defaults and configurable maxima are now 180 seconds / 50 MB. Existing saved policies are preserved until explicitly changed in Admin. Rewarded defaults remain 30 minutes / 250 MB.

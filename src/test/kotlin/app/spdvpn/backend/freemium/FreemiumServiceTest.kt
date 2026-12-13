@@ -23,11 +23,22 @@ class FreemiumServiceTest {
         assertEquals(0,pg.creates)
         assertFailsWith<IllegalArgumentException>{store.save(FreemiumSettings(enabled=true),"fixture",now)}
     }
+    @Test fun trialSettingsAllowNewCeilingPreserveLegacyAndRejectExcess() {
+        val settings=FreemiumSettings(enabled=true,eligibleServers=listOf("server"))
+        store.save(settings,"fixture",now)
+        assertEquals(180,store.settings().temporarySeconds)
+        assertEquals(50_000_000L,store.settings().temporaryBytes)
+        store.save(settings.copy(temporarySeconds=120,temporaryBytes=20_000_000),"fixture",now)
+        assertEquals(120,FreemiumStore(path,applicationJson()).settings().temporarySeconds)
+        assertEquals(20_000_000L,store.settings().temporaryBytes)
+        assertFailsWith<IllegalArgumentException>{store.save(settings.copy(temporarySeconds=181),"fixture",now)}
+        assertFailsWith<IllegalArgumentException>{store.save(settings.copy(temporaryBytes=50_000_001),"fixture",now)}
+    }
     @Test fun temporaryQuotaIdempotencyOwnershipAndPersistence()=runBlocking<Unit> {
         enable();val a=service.start(owner,request,"fixture");val b=service.start(owner,request,"fixture")
         assertEquals(a.id,b.id);assertEquals(1,pg.creates)
-        assertEquals(120L,a.remainingSeconds);assertEquals(20_000_000L,a.remainingBytes)
-        assertEquals(now+120_000,pg.user!!.expiresAtEpochMillis);assertEquals(20_000_000L,pg.user!!.quotaBytes)
+        assertEquals(180L,a.remainingSeconds);assertEquals(50_000_000L,a.remainingBytes)
+        assertEquals(now+180_000,pg.user!!.expiresAtEpochMillis);assertEquals(50_000_000L,pg.user!!.quotaBytes)
         assertEquals(404,assertFailsWith<FreemiumProblem>{service.status(a.id,"other-installation")}.status)
         assertEquals(a.id,FreemiumService(FreemiumStore(path,applicationJson()),pg){now}.status(a.id,owner).id)
         assertTrue(pg.user!!.username.startsWith("fm_"));assertTrue(pg.user!!.note!!.startsWith("SPD_FREEMIUM:"))
@@ -55,19 +66,19 @@ class FreemiumServiceTest {
     }
     @Test fun trafficTimeAndDisabledSwitchStopOnlyOwnedCredential()=runBlocking<Unit> {
         enable();val a=service.start(owner,request,"fixture")
-        pg.user=pg.user!!.copy(usedBytes=20_000_000)
+        pg.user=pg.user!!.copy(usedBytes=50_000_000)
         assertEquals(0L,service.status(a.id,owner).remainingBytes);assertEquals("disabled",pg.user!!.status)
         assertFailsWith<FreemiumProblem>{service.profile(a.id,owner)}
         enable(FreemiumSettings(enabled=false));service.reconcile();assertEquals("disabled",pg.user!!.status)
     }
     @Test fun revalidationRevokesNewlyObservedExhaustionInSamePass()=runBlocking<Unit> {
         enable();service.start(owner,request,"fixture")
-        pg.user=pg.user!!.copy(usedBytes=20_000_001)
+        pg.user=pg.user!!.copy(usedBytes=50_000_001)
         service.reconcile();assertEquals("disabled",pg.user!!.status)
     }
     @Test fun expiredSessionIsExplicitlyRevokedAfterLongBackendOutage()=runBlocking<Unit> {
         enable();val a=service.start(owner,request,"fixture")
-        assertEquals(20_000_000L,a.grantedBytes)
+        assertEquals(50_000_000L,a.grantedBytes)
         now+=600_000
         service.reconcile()
         assertEquals("disabled",pg.user!!.status)
@@ -86,19 +97,19 @@ class FreemiumServiceTest {
     }
     @Test fun expiryAndDailyLimitsAreNotClientControlled()=runBlocking<Unit> {
         enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailySessions=1))
-        val a=service.start(owner,request,"fixture");now+=121_000
+        val a=service.start(owner,request,"fixture");now+=181_000
         assertEquals(0L,service.status(a.id,owner).remainingSeconds)
         assertFailsWith<FreemiumProblem>{service.profile(a.id,owner)}
         assertEquals(429,assertFailsWith<FreemiumProblem>{service.start(owner,request.copy(operation="operation-key-0002"),"fixture")}.status)
     }
     @Test fun dailyGrantBudgetAndRewardCountBlockOffersBeforeLoadingAnotherAd()=runBlocking<Unit> {
-        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailyRewards=1,dailyGrantedBytes=270_000_000))
+        enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),dailyRewards=1,dailyGrantedBytes=300_000_000))
         val a=service.start(owner,request,"fixture");val offer=service.offer(a.id,owner)
         service.reward(VerifiedReward("first",offer.customData,now))
         assertEquals(429,assertFailsWith<FreemiumProblem>{service.offer(a.id,owner)}.status)
     }
     @Test fun nativeIdentityMismatchNeverUpdatesAnExistingPremiumAccount()=runBlocking<Unit> {
-        enable();pg.user=RemoteUser(100,"fm_"+"a".repeat(28),"active",now+120_000,20_000_000,0,"Premium fixture")
+        enable();pg.user=RemoteUser(100,"fm_"+"a".repeat(28),"active",now+120_000,50_000_000,0,"Premium fixture")
         // Missing identity maps to a new dedicated user; a reused/mismatching remote is refused during recovery.
         val a=service.start(owner,request,"fixture")
         pg.user=pg.user!!.copy(note="Premium fixture")
@@ -109,7 +120,7 @@ class FreemiumServiceTest {
         enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),cleanupAfterMinutes=5))
         val a=service.start(owner,request,"fixture")
         service.stop(a.id,owner)
-        now+=421_000
+        now+=481_000
         assertEquals(1,service.cleanup())
         assertEquals(listOf(100L),pg.deleted)
         assertNotNull(store.session(a.id).cleanedAt)
@@ -119,7 +130,7 @@ class FreemiumServiceTest {
     @Test fun cleanupRefusesWrongIdentityAndRetainsRecordForRetry()=runBlocking<Unit> {
         enable(FreemiumSettings(enabled=true,eligibleServers=listOf("server"),cleanupAfterMinutes=5))
         val a=service.start(owner,request,"fixture");service.stop(a.id,owner)
-        now+=421_000
+        now+=481_000
         val owned=pg.user!!
         pg.user=owned.copy(username="premium-fixture",note="Premium fixture")
         assertEquals(0,service.cleanup());assertTrue(pg.deleted.isEmpty());assertNull(store.session(a.id).cleanedAt)

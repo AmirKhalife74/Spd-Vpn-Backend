@@ -491,7 +491,7 @@ fa:{title:"فریمیوم",settings:"سهمیه و دسترسی",enabled:"فعا
 async function freemiumPage(g){
  const lang=fxLanguage,t=fmCopy[lang],settings=await api("freemium/settings"),stats=await api("freemium");
  const language=node("select",{ariaLabel:"Language / زبان",onchange:async e=>{fxLanguage=e.target.value;await freemiumPage(g);}},[node("option",{value:"fa",text:"فارسی"}),node("option",{value:"en",text:"English"})]);language.value=lang;
- const limits=[["temporarySeconds",30,120],["temporaryBytes",1000000,20000000],["rewardedSeconds",60,7200],["rewardedBytes",1000000,1000000000],["dailySessions",1,20],["dailyRewards",1,48],["dailyGrantedBytes",1000000,50000000000],["dailyGlobalSessions",1,10000],["maxActiveSessions",1,200],["cleanupAfterMinutes",5,10080]];
+ const limits=[["temporarySeconds",30,180],["temporaryBytes",1000000,50000000],["rewardedSeconds",60,7200],["rewardedBytes",1000000,1000000000],["dailySessions",1,20],["dailyRewards",1,48],["dailyGrantedBytes",1000000,50000000000],["dailyGlobalSessions",1,10000],["maxActiveSessions",1,200],["cleanupAfterMinutes",5,10080]];
  render([node("div",{className:"fx-area stack",dir:lang==="fa"?"rtl":"ltr"},[language,text("h2",t.title),notice(t.note),card(t.settings,[form([
   node("label",{},[node("input",{type:"checkbox",name:"enabled",checked:settings.enabled}),t.enabled]),
   ...limits.map(([key,min,max])=>field(t[key],key,"number",settings[key],{required:true,min,max,step:1})),

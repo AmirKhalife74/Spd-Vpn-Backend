@@ -69,7 +69,7 @@ class FreemiumRoutesTest {
             }
             assertEquals(200,client.get("/v2/freemium/ssv?$setup&signature=$setupSignature&key_id=1").status.value)
             assertEquals(0,service.status(session,id).rewardCount)
-            assertEquals(20_000_000L,pg.remote!!.quotaBytes)
+            assertEquals(50_000_000L,pg.remote!!.quotaBytes)
             // Setup acknowledgement must not consume this real offer or create a grant.
 
             assertEquals(403,client.get("/v2/freemium/ssv?"+callback.replace("reward_amount=1","reward_amount=2")).status.value)

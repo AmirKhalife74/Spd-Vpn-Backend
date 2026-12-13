@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class FreemiumSettings(
     val enabled: Boolean = false,
-    val temporarySeconds: Int = 120, val temporaryBytes: Long = 20_000_000,
+    val temporarySeconds: Int = 180, val temporaryBytes: Long = 50_000_000,
     val rewardedSeconds: Int = 1800, val rewardedBytes: Long = 250_000_000,
     val dailySessions: Int = 3, val dailyRewards: Int = 6, val dailyGrantedBytes: Long = 1_560_000_000,
     val dailyGlobalSessions: Int = 500, val maxActiveSessions: Int = 50,
@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
     val eligibleServers: List<String> = emptyList(),
 ) {
     fun validate() {
-        require(temporarySeconds in 30..120 && temporaryBytes in 1_000_000..20_000_000)
+        require(temporarySeconds in 30..180 && temporaryBytes in 1_000_000..50_000_000)
         require(rewardedSeconds in 60..7200 && rewardedBytes in 1_000_000..1_000_000_000)
         require(dailySessions in 1..20 && dailyRewards in 1..48 && dailyGrantedBytes in 1_000_000..50_000_000_000)
         require(cleanupAfterMinutes in 5..10_080)

@@ -49,7 +49,7 @@ class FreemiumProviderReuseTest {
             val session=service.start("owner",FreemiumStart("existing-provider-operation",true),"peer")
             val create=requests.first{it.first=="POST /api/user"}.second!!
             assertEquals(listOf(10),create["group_ids"]!!.jsonArray.map{it.jsonPrimitive.int})
-            assertEquals(20_000_000L,create["data_limit"]!!.jsonPrimitive.long)
+            assertEquals(50_000_000L,create["data_limit"]!!.jsonPrimitive.long)
             assertTrue(create["username"]!!.jsonPrimitive.content.startsWith("fm_"))
             assertEquals("no_reset",create["data_limit_reset_strategy"]!!.jsonPrimitive.content)
             user=JsonObject(user!!.toMutableMap().apply{put("used_traffic",JsonPrimitive(3_000_000))})
