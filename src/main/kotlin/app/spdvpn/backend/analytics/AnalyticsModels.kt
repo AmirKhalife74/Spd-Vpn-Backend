@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SeriesPoint(val date:String,val events:Long,val successes:Long,val failures:Long,val observedBytes:Long,val providerBytes:Long,val rewards:Long,val manualRevenueMicros:Long,val estimatedCostMicros:Long,val newUsers:Long=0,val activeInstallations:Long=0)
 @Serializable data class Breakdown(val label:String,val sessions:Long,val bytes:Long,val active:Long=0)
 @Serializable data class SourceSnapshot(val registered:Long,val newByDay:Map<String,Long>,val activePremium:Long,val expiredPremium:Long,val expiringPremium:Long,val providerObservedAccounts:Long,val providerObservedBytes:Long,val at:Long,val freemiumUsed:Long?=null,val freemiumRewardedUsed:Long?=null,val freemiumRewardedCount:Long?=null)
-@Serializable data class LedgerEntry(val id:String,val day:String,val amountMicros:Long,val kind:String="MANUAL_REVENUE",val currency:String="USD",val costsConfigured:Boolean=false,val maxRawEvents:Long=1_000_000)
+@Serializable data class LedgerEntry(val id:String,val day:String,val amountMicros:Long,val kind:String="MANUAL_REVENUE",val currency:String="USD")
 @Serializable data class AnalyticsReport(val from:String,val to:String,val timeZone:String="UTC",val coverageStart:Long,val generatedAt:Long,
     val metrics:Map<String,Metric>,val previous:Map<String,Metric>,val series:List<SeriesPoint>,val breakdown:Map<String,List<Breakdown>>,
     val settings:AnalyticsSettings,val integrations:Map<String,String>,val queryMillis:Double,val sourceSnapshotAt:Long?=null)

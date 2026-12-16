@@ -66,7 +66,7 @@ class AnalyticsServiceTest {
         val root=Files.createTempDirectory("analytics-migration")
         val path=root.resolve("analytics.sqlite");val backup=root.resolve("backup.sqlite")
         AnalyticsDatabase(path).use {db->AnalyticsService(db){time}.ingest("install-one",null,batch(AnalyticsEvent("event-one",time,"APP_OPEN")))}
-        java.sql.DriverManager.getConnection("jdbc:sqlite:$path").use {c->c.createStatement().use {q->q.execute("DROP TABLE user_days");q.execute("ALTER TABLE sessions DROP COLUMN user_hash");q.execute("PRAGMA user_version=1")}}
+        java.sql.DriverManager.getConnection("jdbc:sqlite:$path").use {c->c.createStatement().use {q->q.execute("ALTER TABLE imports DROP COLUMN at");q.execute("DROP TABLE user_days");q.execute("ALTER TABLE sessions DROP COLUMN user_hash");q.execute("PRAGMA user_version=1")}}
         Files.copy(path,backup)
         AnalyticsDatabase(path).use {db->assertEquals(1.0,AnalyticsService(db){time}.report("2026-12-16","2026-12-16").metrics.getValue("active_installations").value)}
         val restored=root.resolve("restored.sqlite");Files.copy(backup,restored)
@@ -82,6 +82,26 @@ class AnalyticsServiceTest {
         s.db.tx {c->c.createStatement().use {it.execute("UPDATE metadata SET value='1000' WHERE key='raw_count'")}}
         assertFailsWith<AnalyticsLimitException>{s.ingest("install-one",null,batch(a.copy(id="event-over")))}
         assertEquals(2.0,s.report("2026-12-16","2026-12-16").metrics.getValue("connection_successes").value)
+    }
+
+    @Test fun matureRetentionCohortsSourceFactsAndCacheInvalidation() {
+        val path=Files.createTempDirectory("analytics-cohort").resolve("analytics.sqlite")
+        AnalyticsDatabase(path).use {db->
+            var clock=time-31*AnalyticsService.DAY
+            val s=AnalyticsService(db){clock}
+            s.ingest("install-one",null,batch(AnalyticsEvent("first-seen",clock,"APP_OPEN")))
+            clock+=AnalyticsService.DAY
+            s.ingest("install-one",null,batch(AnalyticsEvent("next-day",clock,"APP_OPEN")))
+            clock=time
+            val r=s.report("2026-11-01","2026-12-16")
+            assertEquals(100.0,r.metrics.getValue("retention_d1").value)
+            assertEquals(0.0,r.metrics.getValue("retention_d7").value)
+            assertSame(r,s.report("2026-11-01","2026-12-16"))
+            repeat(2){s.importFact("VERIFIED_REWARDS","transaction-one","FM_REWARD",time)}
+            val changed=s.report("2026-11-01","2026-12-16")
+            assertNotSame(r,changed);assertEquals(1.0,changed.metrics.getValue("verified_rewards").value)
+            assertNull(changed.metrics.getValue("freemium_to_premium").value)
+        }
     }
 
 }

@@ -29,6 +29,11 @@ class AnalyticsDatabase(val path:Path):AutoCloseable {
                 val columns=c.rows("PRAGMA table_info(sessions)"){it.getString("name")}
                 if("user_hash" !in columns)c.exec("ALTER TABLE sessions ADD COLUMN user_hash TEXT")
                 c.exec("INSERT OR IGNORE INTO user_days SELECT day,user_hash FROM actor_days WHERE user_hash IS NOT NULL")
+                val imports=c.rows("PRAGMA table_info(imports)"){it.getString("name")}
+                if("at" !in imports) {
+                    c.exec("ALTER TABLE imports ADD COLUMN at INTEGER NOT NULL DEFAULT 0")
+                    c.exec("UPDATE imports SET at=?",System.currentTimeMillis())
+                }
                 c.exec("PRAGMA user_version=2")
             }
             c.exec("INSERT OR IGNORE INTO metadata VALUES('key',?)",Base64.getEncoder().encodeToString(ByteArray(32).also(SecureRandom()::nextBytes)))

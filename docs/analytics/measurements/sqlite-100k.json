@@ -1,0 +1,1 @@
+{"syntheticEvents":100000,"installations":5000,"rawQueryMedianMs":29.14425,"rawQueryP95Ms":36.494583,"aggregateQueryMedianMs":0.007208,"aggregateQueryP95Ms":0.019333,"coldReportMs":11.862625,"cachedReportMedianMs":7.5E-4,"cachedReportP95Ms":0.0015,"heapBeforeBytes":33619456,"heapAfterBytes":102684200,"databaseBytes":20492288,"elapsedMs":4403.293125}
