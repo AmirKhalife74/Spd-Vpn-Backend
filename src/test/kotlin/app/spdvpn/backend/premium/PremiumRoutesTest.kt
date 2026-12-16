@@ -140,6 +140,13 @@ class PremiumRoutesTest {
         }
         assertEquals(200, settings(false, true).status.value)
         assertFalse(assertNotNull(runtime.panel.bootstrap(app.spdvpn.backend.panel.ClientPlatform.ANDROID_DIRECT, 10).update).required)
+        val pauseNotices=publishBody(replacement,false,true).removeSuffix("}") + ",\"notificationsEnabled\":false}"
+        assertEquals(200,client.put(admin) {
+            header(HttpHeaders.Cookie,cookie);header(HttpHeaders.Origin,"http://localhost")
+            header("X-CSRF-Token",csrf);contentType(ContentType.Application.Json);setBody(pauseNotices)
+        }.status.value)
+        assertEquals(200,download().status.value)
+        assertNull(runtime.panel.bootstrap(app.spdvpn.backend.panel.ClientPlatform.ANDROID_DIRECT,10).update)
         assertEquals(200, settings(false, false).status.value)
         assertEquals(404, download().status.value)
         assertNull(runtime.panel.bootstrap(app.spdvpn.backend.panel.ClientPlatform.ANDROID_DIRECT, 10).update)

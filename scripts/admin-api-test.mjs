@@ -107,3 +107,36 @@ test("late 401 cannot invalidate a newer session", async () => {
   assert.equal(app.csrf(), "new-fixture-csrf");
   assert.equal(app.hidden.get("workspace"), false);
 });
+
+
+test("announcement preview prefers selected content and falls back without audience filtering", () => {
+  const app=panel(async()=>json(200,{success:true,data:[]}));
+  for(const lang of ["en","fa"]){
+    assert.equal(app.context.announcementPreview("فارسی",{},lang),"فارسی");
+    assert.equal(app.context.announcementPreview("English",{},lang),"English");
+    assert.equal(app.context.announcementPreview(null,{en:" ",fa:"فارسی"},lang),"فارسی");
+    assert.equal(app.context.announcementPreview(null,{en:"English",fa:" \n"},lang),"English");
+    assert.equal(app.context.announcementPreview(" ",{en:"",fa:" "},lang),"—");
+  }
+  assert.equal(app.context.announcementPreview("Legacy",{en:"English",fa:"فارسی"},"en"),"English");
+  assert.equal(app.context.announcementPreview("Legacy",{en:"English",fa:"فارسی"},"fa"),"فارسی");
+});
+
+test("announcement editor omits blank translations and never copies audience into content", () => {
+  const app=panel(async()=>json(200,{success:true,data:[]}));
+  const data=new Map([["title_en"," \n"],["title_fa"," عنوان "],["message_en"," Body "],["audience","PREMIUM"]]);
+  const result=app.context.announcementTranslations(data);
+  assert.deepEqual(JSON.parse(JSON.stringify(result)),{localizedTitles:{fa:"عنوان"},localizedMessages:{en:"Body"}});
+});
+
+test("release policy preserves independent metadata, reminders and localized notes", () => {
+  const app=panel(async()=>json(200,{success:true,data:[]}));
+  const data=new Map([["minimum","12"],["reminder","24"],["notificationsEnabled","on"],
+    ["notes"," Default "],["notes_en","  "],["notes_fa"," بهبودها "],["telegram"," https://t.me/spdvpn "]]);
+  const result=JSON.parse(JSON.stringify(app.context.releasePolicy(data)));
+  assert.deepEqual(result,{minimumSupportedVersionCode:12,reminderIntervalSeconds:86400,changelog:"Default",
+    telegramUrl:"https://t.me/spdvpn",notificationsEnabled:true,localizedChangelogs:{fa:"بهبودها"}});
+  data.set("reminder","2");data.delete("notificationsEnabled");
+  assert.equal(app.context.releasePolicy(data).reminderIntervalSeconds,7200);
+  assert.equal(app.context.releasePolicy(data).notificationsEnabled,false);
+});

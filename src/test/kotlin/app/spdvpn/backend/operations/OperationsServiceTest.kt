@@ -33,6 +33,56 @@ class OperationsServiceTest {
         },analytics,now={clock.time},deliveryMode=DeliveryMode.ALL)
     }
 
+    @Test fun `localized publication preserves audience and all content through outbox and bootstrap`() = runBlocking {
+        OperationsDatabase("jdbc:sqlite::memory:",key).use { db ->
+            val panel=panel(); val payloads=mutableListOf<Map<String,String>>()
+            val s=service(db,panel,MessagingAdapter { _,payload->payloads+=payload;SendOutcome.ACCEPTED })
+            s.registerOwned(request())
+            val premium=request(token="synthetic_localized_premium_token")
+            s.registerOwned(premium,"Bearer premium")
+            val draft=s.save(null,NotificationDraft(localizedTitles=mapOf("fa" to " عنوان ","en" to "English title"),
+                localizedMessages=mapOf("fa" to "متن فارسی", "en" to "English body"), audience=Audience.PREMIUM),"admin")
+            assertEquals("English title",draft.draft.title)
+            assertEquals("عنوان",draft.draft.localizedTitles["fa"])
+            val job=s.enqueue(draft.id,operation(),"admin")
+            assertEquals(1,job.targets)
+            s.processBatch()
+            val payload=payloads.single()
+            assertEquals("عنوان",payload["title_fa"])
+            assertEquals("English body",payload["summary_en"])
+            assertEquals("English title",payload["title"])
+            assertTrue(panel.bootstrap(ClientPlatform.ANDROID_DIRECT,13).announcements.isEmpty())
+            val published=panel.bootstrap(ClientPlatform.ANDROID_DIRECT,13,"PREMIUM").announcements.single()
+            assertEquals(draft.draft.localizedMessages,published.localizedMessages)
+            assertEquals(draft.draft.localizedTitles,published.localizedTitles)
+            assertEquals(payload["announcementId"],published.id)
+            assertEquals(payload["announcementVersion"],published.version.toString())
+        }
+    }
+    @Test fun `whitespace-only translations are omitted rather than rejected`() = runBlocking {
+        OperationsDatabase("jdbc:sqlite::memory:",key).use { db ->
+            val s=service(db)
+            val draft=s.save(null,NotificationDraft(title="Default",message="Body",
+                localizedTitles=mapOf("en" to " ".repeat(200)),localizedMessages=mapOf("fa" to " \n\t")),"admin")
+            assertTrue(draft.draft.localizedTitles.isEmpty())
+            assertTrue(draft.draft.localizedMessages.isEmpty())
+            assertEquals("Default",draft.draft.title)
+        }
+    }
+    @Test fun `blank and hostile localized push drafts cannot bypass content validation`() = runBlocking {
+        OperationsDatabase("jdbc:sqlite::memory:",key).use { db ->
+            val s=service(db)
+            for (draft in listOf(
+                NotificationDraft(localizedTitles=mapOf("en" to " "),message="Body"),
+                NotificationDraft(title="Title",localizedMessages=mapOf("fa" to " ")),
+                NotificationDraft(title="Title",message="Body",localizedMessages=mapOf("fa" to "https://example.org")),
+                NotificationDraft(title="Title",message="Body",localizedTitles=mapOf("fa" to "\u202eبد")),
+                NotificationDraft(title="Title",message="Body",localizedTitles=mapOf("xx" to "Unknown")))) {
+                assertEquals(400,assertFailsWith<OperationException> { s.save(null,draft,"admin") }.status)
+            }
+        }
+    }
+
     @Test fun `linked Premium notice cannot broaden targeting through an All audience draft`() = runBlocking {
         OperationsDatabase("jdbc:sqlite::memory:",key).use { db ->
             val panel=panel();val sent=mutableListOf<String>();val s=service(db,panel,MessagingAdapter { token,_->sent+=token;SendOutcome.ACCEPTED })

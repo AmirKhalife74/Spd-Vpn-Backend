@@ -28,16 +28,37 @@ internal const val APK_MAX_BYTES = 128L * 1024 * 1024
 
 @Serializable
 data class HostedApk(val id: String, val versionCode: Int, val versionName: String, val size: Long, val sha256: String,
-    val publishedAtEpochMillis: Long? = null, val mandatory: Boolean = false, val enabled: Boolean = false) {
+    val publishedAtEpochMillis: Long? = null, val mandatory: Boolean = false, val enabled: Boolean = false,
+    val minimumSupportedVersionCode: Int = 1, val reminderIntervalSeconds: Long = 86_400,
+    val changelog: String = "", val localizedChangelogs: Map<String,String> = emptyMap(),
+    val telegramUrl: String? = null, val notificationsEnabled: Boolean = true) {
     internal fun release() = ManagedRelease(id, ClientPlatform.ANDROID_DIRECT, versionCode, versionName, APK_DOWNLOAD_URL,
-        sha256, "", mandatory, 1, enabled, requireNotNull(publishedAtEpochMillis))
+        sha256, AnnouncementLocalization.legacy(changelog,localizedChangelogs), mandatory, minimumSupportedVersionCode, enabled, requireNotNull(publishedAtEpochMillis),
+        notificationsEnabled = notificationsEnabled, reminderIntervalSeconds = reminderIntervalSeconds,
+        localizedChangelogs = localizedChangelogs, telegramUrl = telegramUrl)
 }
 
 @Serializable
 internal data class HostedApkState(val published: HostedApk?, val draft: HostedApk?, val verifierConfigured: Boolean)
 
 @Serializable
-internal data class PublishApk(val id: String, val mandatory: Boolean, val enabled: Boolean)
+internal data class PublishApk(val id: String, val mandatory: Boolean, val enabled: Boolean,
+    val minimumSupportedVersionCode: Int? = null, val reminderIntervalSeconds: Long? = null,
+    val changelog: String? = null, val localizedChangelogs: Map<String,String>? = null,
+    val telegramUrl: String? = null, val notificationsEnabled: Boolean? = null)
+
+private fun HostedApk.policy(request: PublishApk): HostedApk {
+    val result=copy(mandatory=request.mandatory, enabled=request.enabled,
+        minimumSupportedVersionCode=request.minimumSupportedVersionCode ?: minimumSupportedVersionCode,
+        reminderIntervalSeconds=request.reminderIntervalSeconds ?: reminderIntervalSeconds,
+        changelog=request.changelog?.trim() ?: changelog,
+        localizedChangelogs=request.localizedChangelogs?.mapValues { it.value.trim() }?.filterValues { it.isNotEmpty() } ?: localizedChangelogs,
+        telegramUrl=if(request.telegramUrl==null) telegramUrl else request.telegramUrl.trim().takeIf(String::isNotEmpty),
+        notificationsEnabled=request.notificationsEnabled ?: notificationsEnabled)
+    validateUpdatePolicy(result.minimumSupportedVersionCode,result.versionCode,result.reminderIntervalSeconds,
+        result.changelog,result.localizedChangelogs,result.telegramUrl)
+    return result
+}
 
 internal class HostedAndroidApks(private val files: Path, private val store: PanelContentStore, private val database: PremiumDatabase,
     private val verifier: AndroidApkVerifier, private val clock: () -> Long) {
@@ -121,7 +142,7 @@ internal class HostedAndroidApks(private val files: Path, private val store: Pan
             val file = path(current)
             if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.size(file) != current.size) invalidApk()
             if (verifier.verify(file) != (current.versionCode to current.versionName) || sha256(file) != current.sha256) invalidApk()
-            val published = current.copy(publishedAtEpochMillis = clock(), mandatory = request.mandatory, enabled = request.enabled)
+            val published = current.policy(request).copy(publishedAtEpochMillis = clock())
             withContext(NonCancellable) {
                 var previous: HostedApk? = null
                 store.update { content ->
@@ -146,7 +167,7 @@ internal class HostedAndroidApks(private val files: Path, private val store: Pan
             val updated = store.update { content ->
                 val current = content.androidApk?.takeIf { it.id == request.id }
                     ?: apkProblem(409, "APK_RELEASE_CHANGED", "Reload the current APK release.")
-                content.copy(androidApk = current.copy(mandatory = request.mandatory, enabled = request.enabled))
+                content.copy(androidApk = current.policy(request))
             }.androidApk!!
             audit(actor, "APK_SETTINGS_UPDATED", updated)
             updated

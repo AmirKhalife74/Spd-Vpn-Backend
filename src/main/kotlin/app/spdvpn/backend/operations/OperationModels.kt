@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class Accepted(val accepted: Boolean = true)
 @Serializable data class NotificationDraft(
     val announcementId: String? = null,
-    val title: String, val message: String,
+    val title: String = "", val message: String = "",
+    val localizedTitles: Map<String, String> = emptyMap(),
+    val localizedMessages: Map<String, String> = emptyMap(),
     val kind: NotificationKind = NotificationKind.GENERAL,
     val audience: Audience = Audience.ALL,
     val platforms: List<String> = listOf("ANDROID_DIRECT", "ANDROID_PLAY"),

@@ -146,6 +146,11 @@ class OperationsService(
     }
     suspend fun save(id: String?, draft: NotificationDraft, actor: String): NotificationView {
         validate(draft)
+        val normalized = draft.copy(
+            title = app.spdvpn.backend.panel.AnnouncementLocalization.legacy(draft.title, draft.localizedTitles),
+            message = app.spdvpn.backend.panel.AnnouncementLocalization.legacy(draft.message, draft.localizedMessages),
+            localizedTitles = app.spdvpn.backend.panel.AnnouncementLocalization.normalize(draft.localizedTitles),
+            localizedMessages = app.spdvpn.backend.panel.AnnouncementLocalization.normalize(draft.localizedMessages))
         if (draft.announcementId != null && panel.announcementForDelivery(draft.announcementId) == null &&
             (id==null || db.transaction { query("SELECT draft FROM notifications WHERE id=?",id) { json.decodeFromString<NotificationDraft>(it.getString(1)).announcementId }.singleOrNull() } != draft.announcementId)) fail(400,"ANNOUNCEMENT_NOT_FOUND")
         val key = id ?: UUID.randomUUID().toString()
@@ -154,7 +159,7 @@ class OperationsService(
             if (id != null && old == null) fail(404,"NOTIFICATION_NOT_FOUND")
             if (old?.second == true) fail(409,"NOTIFICATION_ALREADY_QUEUED")
             if (old == null && query("SELECT count(*) FROM notifications") { it.getInt(1) }.single() >= 1000) fail(429,"DRAFT_CAPACITY")
-            val effective = draft.copy(announcementId = draft.announcementId ?: key)
+            val effective = normalized.copy(announcementId = draft.announcementId ?: key)
             if(query("SELECT id,draft FROM notifications WHERE id!=?",key) {
                 json.decodeFromString<NotificationDraft>(it.getString(2)).announcementId
             }.any { it==effective.announcementId }) fail(409,"ANNOUNCEMENT_ALREADY_LINKED")
@@ -176,7 +181,8 @@ class OperationsService(
         val existingAnnouncement = draft.announcementId?.let { panel.announcementForDelivery(it) }
         if(existingAnnouncement!=null && (!existingAnnouncement.enabled || existingAnnouncement.startsAtEpochMillis>now() ||
             existingAnnouncement.endsAtEpochMillis?.let { it<=now() }==true)) fail(400,"ANNOUNCEMENT_NOT_ACTIVE")
-        if(existingAnnouncement!=null && (draft.title!=existingAnnouncement.title || draft.message!=existingAnnouncement.message)) fail(409,"ANNOUNCEMENT_CONTENT_CHANGED")
+        if(existingAnnouncement!=null && (draft.title!=existingAnnouncement.title || draft.message!=existingAnnouncement.message ||
+            draft.localizedTitles!=existingAnnouncement.localizedTitles || draft.localizedMessages!=existingAnnouncement.localizedMessages)) fail(409,"ANNOUNCEMENT_CONTENT_CHANGED")
         if(existingAnnouncement!=null && draft.kind==NotificationKind.PREMIUM_PROMOTION && !existingAnnouncement.marketing) fail(400,"MARKETING_REQUIRES_NEW_NOTICE")
         if(existingAnnouncement?.marketing==true && draft.kind!=NotificationKind.PREMIUM_PROMOTION) fail(400,"MARKETING_CLASSIFICATION_REQUIRED")
         val publicationVersion=existingAnnouncement?.version ?: 1
@@ -210,7 +216,8 @@ class OperationsService(
             if (request.testDevice != null && targets.size != 1) fail(400,"AUTHORIZED_TEST_DEVICE_REQUIRED")
             val job = UUID.randomUUID().toString()
             val payload = mapOf("route" to "announcement","announcementId" to draft.announcementId!!,
-                "announcementVersion" to publicationVersion.toString(),"publicationId" to job,"notificationKind" to draft.kind.name,"title" to draft.title,"summary" to draft.message.take(160))
+                "announcementVersion" to publicationVersion.toString(),"publicationId" to job,"notificationKind" to draft.kind.name) +
+                app.spdvpn.backend.panel.AnnouncementLocalization.pushContent(draft.title, draft.message, draft.localizedTitles, draft.localizedMessages)
             exec("INSERT INTO jobs(id,notification_id,operation_key,request_hash,payload,test,created) VALUES(?,?,?,?,?,?,?)",job,id,request.operationKey,fingerprint,json.encodeToString(payload),request.testDevice != null,now())
             targets.forEach { exec("INSERT INTO targets(job_id,registration_id,due,updated,subject_hash) VALUES(?,?,?,?,?)",job,it.id,now(),now(),it.subjectHash) }
             if (request.testDevice == null) exec("UPDATE notifications SET locked=1 WHERE id=?",id)
@@ -266,7 +273,7 @@ class OperationsService(
         publications.forEach { (payload,draft,pushOrder) -> publishing.withLock publishLock@ {
             val pending=db.transaction { query("SELECT published FROM jobs WHERE id=?",payload.getValue("publicationId")) { it.getBoolean(1) }.singleOrNull()==false }
             if(!pending) return@publishLock
-            panel.publishNotification(payload.getValue("announcementId"),draft.title,draft.message,payload.getValue("publicationId"),payload.getValue("announcementVersion").toInt(),draft.audience.name,draft.kind==NotificationKind.PREMIUM_PROMOTION,draft.platforms.map(app.spdvpn.backend.panel.ClientPlatform::valueOf), pushOrder)
+            panel.publishNotification(payload.getValue("announcementId"),draft.title,draft.message,payload.getValue("publicationId"),payload.getValue("announcementVersion").toInt(),draft.audience.name,draft.kind==NotificationKind.PREMIUM_PROMOTION,draft.platforms.map(app.spdvpn.backend.panel.ClientPlatform::valueOf), pushOrder, draft.localizedTitles, draft.localizedMessages)
             db.transaction { exec("UPDATE jobs SET published=1 WHERE id=?",payload.getValue("publicationId")) }
         } }
 
@@ -388,8 +395,9 @@ class OperationsService(
         exec("INSERT INTO limits VALUES(?,?,?) ON CONFLICT(bucket) DO UPDATE SET count=excluded.count,expires=excluded.expires",bucket,count+1,if(count==0) time+window else value!!.second)
     }
     private fun validate(d: NotificationDraft) {
-        if(d.title.isBlank() || d.title.length>80 || d.message.isBlank() || d.message.length>2000 ||
-            listOf(d.title,d.message).any { s->s.any { it.isISOControl() && it!='\n' || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } || Regex("(?i)([a-z][a-z0-9+.-]*://|javascript:|intent:|www\\.)").containsMatchIn(s) } ||
+        if(!app.spdvpn.backend.panel.AnnouncementLocalization.valid(d.title,d.localizedTitles,80) ||
+            !app.spdvpn.backend.panel.AnnouncementLocalization.valid(d.message,d.localizedMessages,2000) ||
+            (listOf(d.title,d.message) + d.localizedTitles.values + d.localizedMessages.values).filter { it.isNotBlank() }.any { s->s.any { it.isISOControl() && it!='\n' || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' } || Regex("(?i)([a-z][a-z0-9+.-]*://|javascript:|intent:|www\\.)").containsMatchIn(s) } ||
             d.platforms.isEmpty() || d.platforms.distinct().size!=d.platforms.size || d.platforms.any { it !in setOf("ANDROID_DIRECT","ANDROID_PLAY") }) fail(400,"INVALID_NOTIFICATION")
     }
     private fun eligible(t: TargetEligibility,d: NotificationDraft,content:app.spdvpn.backend.panel.ManagedAnnouncement?=null): Boolean = t.platform in d.platforms &&

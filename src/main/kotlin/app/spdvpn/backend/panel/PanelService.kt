@@ -19,7 +19,7 @@ class PanelService internal constructor(
         val content = store.load()
         val latest = (listOfNotNull(content.androidApk?.release()) + content.releases)
             .asSequence()
-            .filter { it.enabled && it.platform == platform }
+            .filter { it.enabled && it.published && it.notificationsEnabled && it.platform == platform }
             .maxByOrNull(ManagedRelease::versionCode)
         val update = latest
             ?.takeIf { currentVersionCode < it.versionCode }
@@ -32,6 +32,9 @@ class PanelService internal constructor(
                     changelog = it.changelog,
                     required = it.mandatory || currentVersionCode < it.minimumSupportedVersionCode,
                     publishedAtEpochMillis = it.publishedAtEpochMillis,
+                    releaseId = it.id, reminderIntervalSeconds = it.reminderIntervalSeconds,
+                    localizedChangelogs = it.localizedChangelogs, telegramUrl = if(platform==ClientPlatform.ANDROID_PLAY) null else it.telegramUrl,
+                    distribution = if (platform == ClientPlatform.ANDROID_PLAY) "PLAY" else if (java.net.URI(it.downloadUrl).host == "t.me") "TELEGRAM" else "APK",
                 )
             }
         val active = announcementStore.active(now)?.takeIf { announcement ->
@@ -85,12 +88,15 @@ class PanelService internal constructor(
         marketing: Boolean,
         platforms: List<ClientPlatform>,
         pushOrder: PushPublicationOrder,
+        localizedTitles: Map<String, String> = emptyMap(),
+        localizedMessages: Map<String, String> = emptyMap(),
     ) {
         val now = clock()
         announcementStore.publishNotification(
             ManagedAnnouncement(id, title, message, AnnouncementSeverity.INFO, platforms = platforms,
                 startsAtEpochMillis = now, createdAtEpochMillis = now, version = version,
-                publicationId = publicationId, notificationAudience = audience, marketing = marketing),
+                publicationId = publicationId, notificationAudience = audience, marketing = marketing,
+                localizedTitles = localizedTitles, localizedMessages = localizedMessages),
             pushOrder,
         )
     }
@@ -122,7 +128,7 @@ class PanelService internal constructor(
             ) {
                 throw ApiBadRequestException("A release with this platform and versionCode already exists")
             }
-            updated = draft.toManaged(id = existing.id, publishedAt = existing.publishedAtEpochMillis)
+            updated = draft.toManaged(id = existing.id, publishedAt = if (!existing.published && draft.published) clock() else existing.publishedAtEpochMillis)
             snapshot.copy(releases = snapshot.releases.map { if (it.id == id) updated!! else it })
         }
         return updated!!
@@ -203,20 +209,24 @@ class PanelService internal constructor(
         if (!draft.sha256.matches(Regex("^[A-Fa-f0-9]{64}$"))) {
             throw ApiBadRequestException("sha256 must contain exactly 64 hexadecimal characters")
         }
+        validateUpdatePolicy(draft.minimumSupportedVersionCode, draft.versionCode, draft.reminderIntervalSeconds,
+            draft.changelog, draft.localizedChangelogs, draft.telegramUrl)
+        if (draft.platform == ClientPlatform.ANDROID_PLAY && !validPlayReleaseUrl(draft.downloadUrl))
+            throw ApiBadRequestException("Play releases require the official SPD Play Store listing")
         val uri = runCatching { URI(draft.downloadUrl) }.getOrNull()
         if (uri?.host.equals("api.spdapp.shop", ignoreCase = true) && uri?.normalize()?.path == APK_DOWNLOAD_PATH) {
             throw ApiBadRequestException("Use the verified APK publication workflow for the permanent download URL")
         }
-        if (uri?.scheme != "https" || uri.host.isNullOrBlank()) {
+        if (uri?.scheme != "https" || uri.host.isNullOrBlank() || uri.rawUserInfo != null || uri.port !in listOf(-1,443) || uri.fragment != null) {
             throw ApiBadRequestException("downloadUrl must be an absolute HTTPS URL")
         }
     }
 
     private fun validateAnnouncement(draft: AnnouncementDraft) {
-        if (draft.title.isBlank() || draft.title.length > 120) {
+        if (!AnnouncementLocalization.valid(draft.title, draft.localizedTitles, 120)) {
             throw ApiBadRequestException("title must contain between 1 and 120 characters")
         }
-        if (draft.message.isBlank() || draft.message.length > 2_000) {
+        if (!AnnouncementLocalization.valid(draft.message, draft.localizedMessages, 2_000)) {
             throw ApiBadRequestException("message must contain between 1 and 2000 characters")
         }
         if (draft.minimumVersionCode != null && draft.minimumVersionCode <= 0) {
@@ -264,17 +274,21 @@ class PanelService internal constructor(
         versionName = versionName.trim(),
         downloadUrl = downloadUrl.trim(),
         sha256 = sha256.lowercase(Locale.ROOT),
-        changelog = changelog.trim(),
+        changelog = AnnouncementLocalization.legacy(changelog, localizedChangelogs),
         mandatory = mandatory,
         minimumSupportedVersionCode = minimumSupportedVersionCode,
-        enabled = enabled,
+        enabled = enabled && published,
         publishedAtEpochMillis = publishedAt,
+        published = published, notificationsEnabled = notificationsEnabled,
+        reminderIntervalSeconds = reminderIntervalSeconds,
+        localizedChangelogs = AnnouncementLocalization.normalize(localizedChangelogs),
+        telegramUrl = telegramUrl?.trim()?.takeIf(String::isNotEmpty),
     )
 
     private fun AnnouncementDraft.toManaged(id: String, startsAt: Long, createdAt: Long) = ManagedAnnouncement(
         id = id,
-        title = title.trim(),
-        message = message.trim(),
+        title = AnnouncementLocalization.legacy(title, localizedTitles),
+        message = AnnouncementLocalization.legacy(message, localizedMessages),
         severity = severity,
         platforms = platforms.distinct(),
         minimumVersionCode = minimumVersionCode,
@@ -284,5 +298,7 @@ class PanelService internal constructor(
         dismissible = dismissible,
         enabled = enabled,
         createdAtEpochMillis = createdAt,
+        localizedTitles = AnnouncementLocalization.normalize(localizedTitles),
+        localizedMessages = AnnouncementLocalization.normalize(localizedMessages),
     )
 }

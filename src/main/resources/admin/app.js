@@ -389,6 +389,20 @@ function freeXraySources(sources,g){
 async function audit(g,offset=0) {
   const page=await api(`audit?offset=${offset}&limit=25`);render([card("تاریخچهٔ عملیات مدیریتی",[table(["عامل","عملیات","شناسهٔ حساب","زمان"],page.items.map(e=>[e.actor,e.action,text("span",e.accountId||"—","ltr"),date(e.atEpochMillis)])),pagination(page.total,offset,25,next=>audit(g,next))])],g);
 }
+function releasePolicyFields(release={}) {
+ return [field("حداقل کد پشتیبانی‌شده / Minimum supported code","minimum","number",release.minimumSupportedVersionCode??1,{min:1,required:true}),
+  field("فاصله یادآوری (ساعت) / Reminder hours","reminder","number",(release.reminderIntervalSeconds??86400)/3600,{min:1/60,max:720,step:"any",required:true}),
+  node("label",{},["یادداشت انتشار / Release notes",node("textarea",{name:"notes",value:release.changelog??"",maxLength:4000,dir:"auto",rows:3})]),
+  ...[["fa","فارسی","rtl"],["en","English","ltr"]].map(([lang,label,dir])=>node("label",{},[`Release notes / ${label}`,node("textarea",{name:`notes_${lang}`,value:release.localizedChangelogs?.[lang]??"",maxLength:4000,dir,rows:3})])),
+  field("کانال یا پست تلگرام / Telegram (Direct only)","telegram","url",release.telegramUrl??"",{dir:"ltr"}),
+  node("label",{className:"check"},[node("input",{name:"notificationsEnabled",type:"checkbox",checked:release.notificationsEnabled??true}),"اعلان به‌روزرسانی فعال / Update notifications enabled"]),
+  text("small","الزام به نصب فقط پس از تأیید دسترس‌پذیری در دستگاه / Mandatory updates require device availability verification.")];
+}
+function releasePolicy(data) {
+ return {minimumSupportedVersionCode:Number(data.get("minimum")),reminderIntervalSeconds:Math.round(Number(data.get("reminder"))*3600),
+  changelog:String(data.get("notes")??"").trim(),telegramUrl:String(data.get("telegram")??"").trim(),notificationsEnabled:data.get("notificationsEnabled")==="on",
+  localizedChangelogs:Object.fromEntries(["en","fa"].map(lang=>[lang,String(data.get(`notes_${lang}`)??"").trim()]).filter(([,value])=>value))};
+}
 function androidApkCard(state,g) {
   const path="/download/android/latest";
   const published=state.published;
@@ -398,11 +412,12 @@ function androidApkCard(state,g) {
     ["SHA-256",apk.sha256],...(apk.publishedAtEpochMillis==null?[]:[["انتشار",date(apk.publishedAtEpochMillis)]])
   ]);
   const options=(apk,publishing)=>form([
+    ...releasePolicyFields(apk),
     node("label",{className:"check"},[node("input",{name:"mandatory",type:"checkbox",checked:apk.mandatory}),"به‌روزرسانی الزامی"]),
     node("label",{className:"check"},[node("input",{name:"enabled",type:"checkbox",checked:publishing||apk.enabled}),"دانلود مستقیم فعال"])
   ],publishing?"انتشار APK":"ذخیره تنظیمات APK",async data=>{
     await api("releases/android-apk"+(publishing?"/publish":""),publishing?"POST":"PUT",
-      {id:apk.id,mandatory:data.get("mandatory")==="on",enabled:data.get("enabled")==="on"});
+      {id:apk.id,mandatory:data.get("mandatory")==="on",enabled:data.get("enabled")==="on",...releasePolicy(data)});
     toast("تنظیمات APK ذخیره شد");await content(g);
   });
   const upload=form([field("فایل APK امضاشده","apk","file","",{required:true,accept:".apk,application/vnd.android.package-archive"})],
@@ -422,20 +437,39 @@ function androidApkCard(state,g) {
     upload,...(draft?[text("h3","پیش‌نویس آماده انتشار"),metadata(draft),draftOptions]:[])
   ]);
 }
+// Translations are content, not audience filters. Legacy fields remain the fallback.
+function announcementTranslationFields(titleLimit=80) {
+  return [text("small","ترجمه‌های اختیاری / Optional translations — زبان محتوا مخاطب را محدود نمی‌کند / Content language does not restrict the audience. عنوان و متن پیش‌فرض یا حداقل یک ترجمه لازم است / Provide a default or translated title and message."),
+    ...[ ["fa","فارسی / Persian","rtl"], ["en","انگلیسی / English","ltr"] ].flatMap(([lang,label,dir])=>[
+      field(`عنوان ${label}`,`title_${lang}`,"text","",{maxLength:titleLimit,dir}),
+      node("label",{},[`متن ${label}`,node("textarea",{name:`message_${lang}`,maxLength:2000,rows:3,dir})])])];
+}
+function announcementTranslations(data) {
+  const values=prefix=>Object.fromEntries(["en","fa"].map(lang=>[lang,String(data.get(`${prefix}_${lang}`)??"").trim()]).filter(([,value])=>value));
+  return {localizedTitles:values("title"),localizedMessages:values("message")};
+}
+function announcementPreview(value, translations, language="en") {
+  return String(translations?.[language]??"").trim() || String(value??"").trim() ||
+    ["en","fa"].map(lang=>String(translations?.[lang]??"").trim()).find(Boolean) || "—";
+}
 async function content(g) {
   const [releases,apk]=await Promise.all([api("releases"),api("releases/android-apk")]);
   const release=form([selectField("کانال","platform",[["ANDROID_DIRECT","اندروید مستقیم"],["ANDROID_PLAY","گوگل پلی"],["DESKTOP_MACOS","macOS"],["DESKTOP_WINDOWS","Windows"]]),
     field("Version code","code","number","",{required:true,min:1}),field("Version name","name","text","",{required:true,maxLength:64}),
     field("لینک HTTPS انتشار","url","url","",{required:true,dir:"ltr"}),field("SHA-256 فایل","sha","text","",{required:true,minLength:64,maxLength:64,dir:"ltr"}),
-    field("خلاصهٔ تغییرات","changelog","text","",{maxLength:4000})],"انتشار نسخه",async data=>{
-    await api("releases","POST",{platform:data.get("platform"),versionCode:Number(data.get("code")),versionName:data.get("name"),downloadUrl:data.get("url"),sha256:data.get("sha"),changelog:data.get("changelog"),minimumSupportedVersionCode:1,mandatory:false,enabled:true});toast("نسخه ثبت شد");await content(g);
+    ...releasePolicyFields(),
+    node("label",{className:"check"},[node("input",{name:"mandatory",type:"checkbox"}),"الزامی / Mandatory"]),
+    node("label",{className:"check"},[node("input",{name:"published",type:"checkbox"}),"انتشار اکنون / Publish now (otherwise draft)"])
+    ],"ذخیره نسخه / Save release",async (data,editor)=>{
+    await api(editor.dataset.releaseId?`releases/${editor.dataset.releaseId}`:"releases",editor.dataset.releaseId?"PUT":"POST",{platform:data.get("platform"),versionCode:Number(data.get("code")),versionName:data.get("name"),downloadUrl:data.get("url"),sha256:data.get("sha"),...releasePolicy(data),mandatory:data.get("mandatory")==="on",published:data.get("published")==="on",enabled:data.get("published")==="on" && (editor.dataset.wasDraft==="true"||editor.dataset.releaseEnabled!=="false")});toast("نسخه ثبت شد");await content(g);
   });
   const history=node("div");
-  const announcement=form([field("عنوان پیام","title","text","",{required:true,maxLength:120}),
-    node("label",{},["متن پیام",node("textarea",{name:"message",required:true,maxLength:2000,rows:4})]),
+  const announcement=form([field("عنوان پیام","title","text","",{maxLength:120,dir:"auto"}),
+    node("label",{},["متن پیام",node("textarea",{name:"message",maxLength:2000,rows:4,dir:"auto"})]),
+    ...announcementTranslationFields(120),
     selectField("شدت","severity",[["INFO","اطلاع"],["SUCCESS","موفقیت"],["WARNING","هشدار"],["CRITICAL","مهم"]]),
     text("small","انتشار پیام جدید، پیام فعال قبلی را غیرفعال می‌کند.")],"انتشار پیام داخل اپ",async (data,editor)=>{
-      await api("announcements","POST",{title:data.get("title"),message:data.get("message"),severity:data.get("severity"),platforms:[],dismissible:true,enabled:true});
+      await api("announcements","POST",{title:data.get("title"),message:data.get("message"),...announcementTranslations(data),severity:data.get("severity"),platforms:[],dismissible:true,enabled:true});
       editor.reset();
       toast("پیام منتشر شد");
       await loadHistory();
@@ -471,7 +505,16 @@ async function content(g) {
       }
     }
   }
-  render([androidApkCard(apk,g),card("نسخه‌های ثبت‌شده",[table(["نسخه","کانال","کد","انتشار"],releases.map(r=>[r.versionName,r.platform,fa.format(r.versionCode),date(r.publishedAtEpochMillis)]))]),
+  render([androidApkCard(apk,g),card("نسخه‌های ثبت‌شده",[table(["نسخه","کانال","کد","وضعیت / Status","عملیات / Actions"],releases.map(r=>[r.versionName,r.platform,fa.format(r.versionCode),
+      r.published===false?"پیش‌نویس / Draft":r.enabled&&r.notificationsEnabled!==false?"منتشرشده / Published":"اعلان غیرفعال / Disabled",
+      node("div",{className:"actions"},[
+        button(r.published===false?"انتشار / Publish":"پیش‌نویس / Unpublish",async()=>{await api(`releases/${r.id}`,"PUT",{...r,published:r.published===false,enabled:r.published===false});await content(g);}),
+        button(!r.enabled||r.notificationsEnabled===false?"فعال‌سازی اعلان / Enable":"توقف اعلان / Pause",async()=>{await api(`releases/${r.id}`,"PUT",{...r,enabled:true,notificationsEnabled:!r.enabled||r.notificationsEnabled===false});await content(g);}),
+        button("ویرایش / Edit",()=>{release.elements.platform.value=r.platform;release.elements.code.value=r.versionCode;release.elements.name.value=r.versionName;release.elements.url.value=r.downloadUrl;release.elements.sha.value=r.sha256;
+          release.elements.minimum.value=r.minimumSupportedVersionCode;release.elements.reminder.value=(r.reminderIntervalSeconds??86400)/3600;release.elements.notes.value=r.changelog;
+          ["en","fa"].forEach(lang=>release.elements[`notes_${lang}`].value=r.localizedChangelogs?.[lang]??"");release.elements.telegram.value=r.telegramUrl??"";
+          release.elements.mandatory.checked=r.mandatory;release.elements.published.checked=r.published!==false;release.elements.notificationsEnabled.checked=r.notificationsEnabled!==false;
+          release.dataset.releaseId=r.id;release.dataset.releaseEnabled=String(r.enabled);release.dataset.wasDraft=String(r.published===false);release.scrollIntoView({block:"center"});})])]))]),
     node("div",{className:"two-columns"},[card("نسخهٔ جدید",[release]),card("انتشار پیام داخل اپ",[announcement])]),
     card("تاریخچهٔ پیام‌های داخل اپ",[history])],g);
   await loadHistory();
@@ -479,6 +522,8 @@ async function content(g) {
 function showAnnouncement(item) {
   const dialog=node("dialog",{"aria-label":"متن کامل پیام"},[
     text("h2",item.title,"announcement-body"),text("p",item.message,"announcement-body"),
+    ...["en","fa"].filter(lang=>item.localizedTitles?.[lang]||item.localizedMessages?.[lang]).map(lang=>node("section",{dir:lang==="fa"?"rtl":"ltr"},[
+      text("small",lang==="fa"?"فارسی":"English"),text("h3",announcementPreview(item.title,item.localizedTitles,lang)),text("p",announcementPreview(item.message,item.localizedMessages,lang),"announcement-body")])),
     button("بستن",()=>dialog.close()),
   ]);
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
@@ -527,17 +572,18 @@ async function notifications(g) {
   try {[drafts,history,devices,announcements]=await Promise.all([api("notifications"),api("push/history"),api("push/test-devices"),api("announcements")]);}
   catch(e){render([notice("مدیریت اعلان‌ها در دسترس نیست؛ حساب‌ها و سایر بخش‌ها مستقل هستند."),text("p",e.message,"error-box")],g);return;}
   const preview=node("div",{className:"notice"});
-  const editor=form([field("عنوان","title","text","",{required:true,maxlength:80}),
-    node("label",{},["متن پیام",node("textarea",{name:"message",required:true,maxLength:2000,rows:4})]),
+  const editor=form([field("عنوان","title","text","",{maxLength:80,dir:"auto"}),
+    node("label",{},["متن پیام",node("textarea",{name:"message",maxLength:2000,rows:4,dir:"auto"})]),
+    ...announcementTranslationFields(),
     selectField("نوع","kind",[["GENERAL","عمومی"],["UPDATE","بروزرسانی"],["PREMIUM_PROMOTION","پیشنهاد تبلیغاتی با رضایت"]]),
     selectField("مخاطب","audience",[["ALL","همه"],["FREE","رایگان"],["PREMIUM","Premium"]]),
     selectField("نسخهٔ اندروید","platform",[["ALL","هر دو کانال"],["ANDROID_DIRECT","مستقیم"],["ANDROID_PLAY","Google Play"]]),
     selectField("پیام موجود","announcement",[["","پیام جدید"],...announcements.map(a=>[a.id,a.title])]),preview],"ذخیرهٔ پیش‌نویس",async data=>{
-      await api("notifications","POST",{title:String(data.get("title")),message:String(data.get("message")),kind:data.get("kind"),audience:data.get("audience"),
+      await api("notifications","POST",{title:String(data.get("title")),message:String(data.get("message")),...announcementTranslations(data),kind:data.get("kind"),audience:data.get("audience"),
         platforms:data.get("platform")==="ALL"?["ANDROID_DIRECT","ANDROID_PLAY"]:[data.get("platform")],announcementId:data.get("announcement")||null});toast("پیش‌نویس ذخیره شد؛ اعلانی ارسال نشد");await notifications(g);
     });
-  const showPreview=()=>{preview.replaceChildren(text("strong",editor.elements.title.value),text("p",editor.elements.message.value));};editor.addEventListener("input",showPreview);
-  editor.elements.announcement.addEventListener("change",()=>{const a=announcements.find(a=>a.id===editor.elements.announcement.value);if(a){editor.elements.title.value=a.title;editor.elements.message.value=a.message;if(a.marketing)editor.elements.kind.value="PREMIUM_PROMOTION";}showPreview();});
+  const showPreview=()=>{preview.replaceChildren(...[["en","English"],["fa","فارسی"]].map(([lang,label])=>node("div",{dir:lang==="fa"?"rtl":"ltr"},[text("small",label),text("strong",announcementPreview(editor.elements.title.value,announcementTranslations(new FormData(editor)).localizedTitles,lang)),text("p",announcementPreview(editor.elements.message.value,announcementTranslations(new FormData(editor)).localizedMessages,lang))])));};editor.addEventListener("input",showPreview);
+  editor.elements.announcement.addEventListener("change",()=>{const a=announcements.find(a=>a.id===editor.elements.announcement.value);if(a){editor.elements.title.value=a.title;editor.elements.message.value=a.message;["en","fa"].forEach(lang=>{editor.elements[`title_${lang}`].value=a.localizedTitles?.[lang]??"";editor.elements[`message_${lang}`].value=a.localizedMessages?.[lang]??"";});if(a.marketing)editor.elements.kind.value="PREMIUM_PROMOTION";}showPreview();});
   const alias=selectField("دستگاه آزمون مجاز","testAlias",[["","انتخاب دستگاه"],...devices.map(d=>[d.handle,d.label])]);
   const selectedAlias=alias.querySelector("select");
   const pairing=button("کد اتصال دستگاه آزمون",async()=>{try{const p=await api("push/pair-test-device","POST",{});const output=node("div",{className:"notice"},[text("p","کد یک‌بارمصرف؛ فقط در دستگاه آزمون وارد کنید. در گزارش یا لاگ قرار ندهید."),text("code",p.code),text("small",date(p.expiresAt))]);pairing.after(output);setTimeout(()=>output.remove(),Math.min(600000,Math.max(0,p.expiresAt-Date.now())));}catch(e){toast(e.message,true);}});

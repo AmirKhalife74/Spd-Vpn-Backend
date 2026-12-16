@@ -31,6 +31,11 @@ data class ManagedRelease(
     val minimumSupportedVersionCode: Int,
     val enabled: Boolean,
     val publishedAtEpochMillis: Long,
+    val published: Boolean = true, // Legacy API requests retain their publication semantics.
+    val notificationsEnabled: Boolean = true,
+    val reminderIntervalSeconds: Long = 86_400,
+    val localizedChangelogs: Map<String, String> = emptyMap(),
+    val telegramUrl: String? = null,
 )
 
 @Serializable
@@ -44,6 +49,11 @@ data class ReleaseDraft(
     val mandatory: Boolean = false,
     val minimumSupportedVersionCode: Int = 1,
     val enabled: Boolean = true,
+    val published: Boolean = true, // Legacy API requests retain their publication semantics.
+    val notificationsEnabled: Boolean = true,
+    val reminderIntervalSeconds: Long = 86_400,
+    val localizedChangelogs: Map<String, String> = emptyMap(),
+    val telegramUrl: String? = null,
 )
 
 @Serializable
@@ -64,6 +74,8 @@ data class ManagedAnnouncement(
     val publicationId: String? = null,
     val notificationAudience: String = "ALL",
     val marketing: Boolean = false,
+    val localizedTitles: Map<String, String> = emptyMap(),
+    val localizedMessages: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -71,8 +83,8 @@ data class AnnouncementHistoryItem(val announcement: ManagedAnnouncement, val ac
 
 @Serializable
 data class AnnouncementDraft(
-    val title: String,
-    val message: String,
+    val title: String = "",
+    val message: String = "",
     val severity: AnnouncementSeverity = AnnouncementSeverity.INFO,
     val platforms: List<ClientPlatform> = emptyList(),
     val minimumVersionCode: Int? = null,
@@ -81,6 +93,8 @@ data class AnnouncementDraft(
     val endsAtEpochMillis: Long? = null,
     val dismissible: Boolean = true,
     val enabled: Boolean = true,
+    val localizedTitles: Map<String, String> = emptyMap(),
+    val localizedMessages: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -128,6 +142,11 @@ data class AppUpdate(
     val changelog: String,
     val required: Boolean,
     val publishedAtEpochMillis: Long,
+    val releaseId: String = "",
+    val reminderIntervalSeconds: Long = 86_400,
+    val localizedChangelogs: Map<String, String> = emptyMap(),
+    val telegramUrl: String? = null,
+    val distribution: String = "APK",
 )
 
 @Serializable
