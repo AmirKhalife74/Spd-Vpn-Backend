@@ -2,43 +2,51 @@
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark"><title>مدیریت SPD Premium</title>
-  <link rel="stylesheet" href="/admin/styles.css?v=free-xray-healthy-pool-v5"><script defer src="/admin/app.js?v=free-xray-healthy-pool-v5"></script>
+  <meta name="color-scheme" content="dark light"><title>مدیریت SPD Premium</title>
+  <link rel="stylesheet" href="/admin/styles.css?v=analytics-1"><script defer src="/admin/shell.js?v=analytics-1"></script><script defer src="/admin/finance.js?v=analytics-1"></script><script defer src="/admin/analytics.js?v=analytics-1"></script><script defer src="/admin/app.js?v=analytics-1"></script>
 </head>
 <body>
   <main id="login" class="login-layout">
     <section class="login-card">
       <div class="brand"><span class="brand-mark">S</span><div><b>SPD VPN</b><small>پنل مدیریت سرویس</small></div></div>
-      <span class="eyebrow">کنترل پنل اختصاصی</span><h1>مدیریت، با دید روشن.</h1>
-      <p class="muted">حساب‌های SPD و اشتراک‌های Premium را از یک جا مدیریت کنید.</p>
+      <span class="eyebrow">کنترل پنل اختصاصی</span><h1 data-ui-en="Manage with clarity." data-ui-fa="مدیریت، با دید روشن.">مدیریت، با دید روشن.</h1>
+      <p class="muted" data-ui-en="Manage SPD accounts and Premium subscriptions in one place." data-ui-fa="حساب‌های SPD و اشتراک‌های Premium را از یک جا مدیریت کنید.">حساب‌های SPD و اشتراک‌های Premium را از یک جا مدیریت کنید.</p>
       <form id="login-form" class="stack">
-        <label>نام کاربری مدیر<input name="username" autocomplete="username" dir="ltr" maxlength="64" required></label>
-        <label>رمز عبور<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label>
-        <button type="submit" class="primary">ورود امن به پنل <span aria-hidden="true">←</span></button>
+        <label><span data-ui-en="Administrator username" data-ui-fa="نام کاربری مدیر">نام کاربری مدیر</span><input name="username" autocomplete="username" dir="ltr" maxlength="64" required></label>
+        <label><span data-ui-en="Password" data-ui-fa="رمز عبور">رمز عبور</span><input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="256" required></label>
+        <button type="submit" class="primary" data-ui-en="Sign in securely" data-ui-fa="ورود امن به پنل">ورود امن به پنل <span aria-hidden="true">←</span></button>
       </form>
       <p id="login-error" role="alert" class="error"></p>
-      <p class="fine">حساب مدیر مستقل از حساب کاربران اپ است.</p>
+      <p class="fine" data-ui-en="Administrator and app accounts are separate." data-ui-fa="حساب مدیر مستقل از حساب کاربران اپ است.">حساب مدیر مستقل از حساب کاربران اپ است.</p>
     </section>
   </main>
   <div id="workspace" class="workspace hidden">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark">S</span><div><b>SPD VPN</b><small>مدیریت Premium</small></div></div>
       <small class="nav-label">فضای مدیریت</small>
-      <nav aria-label="صفحات مدیریت">
-<a href="#freemium" data-page="freemium">فریمیوم / Freemium</a>
-        <a href="#dashboard" data-page="dashboard">نمای کلی</a>
-        <a href="#users" data-page="users">کاربران و اشتراک‌ها</a>
-        <a href="#plans" data-page="plans">تنظیم پلن‌ها</a>
-        <a href="#free" data-page="free">سرورهای رایگان</a>
-        <a href="#content" data-page="content">انتشار نسخه و پیام</a>
-        <a href="#notifications" data-page="notifications">اعلان‌ها</a>
-        <a href="#operations" data-page="operations">آمار عملیاتی</a>
-        <a href="#audit" data-page="audit">تاریخچهٔ عملیات</a>
+      <nav aria-label="Admin navigation / ناوبری مدیریت">
+<span class="nav-section" data-ui-en="Overview" data-ui-fa="نمای کلی">نمای کلی</span>
+<a href="#dashboard" data-page="dashboard">نمای کلی</a>
+<a href="#fm-analytics" data-page="fm-analytics">آمار فریمیوم</a>
+<a href="#finance" data-page="finance">درآمد و هزینه</a>
+<span class="nav-section" data-ui-en="Management" data-ui-fa="مدیریت">مدیریت</span>
+<a href="#users" data-page="users">کاربران و اشتراک‌ها</a>
+<a href="#plans" data-page="plans">تنظیم پلن‌ها</a>
+<a href="#free" data-page="free">سرورهای رایگان</a>
+<a href="#freemium" data-page="freemium">مدیریت فریمیوم</a>
+<span class="nav-section" data-ui-en="Application" data-ui-fa="برنامه">برنامه</span>
+<a href="#content" data-page="content">انتشار نسخه و پیام</a>
+<a href="#notifications" data-page="notifications">اعلان‌ها</a>
+<span class="nav-section" data-ui-en="System" data-ui-fa="سیستم">سیستم</span>
+<a href="#operations" data-page="operations">آمار عملیاتی</a>
+<a href="#audit" data-page="audit">تاریخچهٔ عملیات</a>
+<a href="#analytics-settings" data-page="analytics-settings">تنظیمات آمار</a>
       </nav>
       <div class="sidebar-footer"><small id="admin-name"></small><button id="logout" class="ghost">خروج امن</button></div>
     </aside>
+    <div id="sidebar-backdrop" aria-hidden="true"></div>
     <div class="main-shell">
-      <header class="topbar"><div><span class="eyebrow">SPD CONTROL</span><h1 id="page-title">نمای کلی</h1></div><span class="chip">فضای مدیریت</span></header>
+      <header class="topbar"><div><span class="eyebrow">SPD CONTROL</span><h1 id="page-title">نمای کلی</h1></div><div id="shell-controls" class="actions"></div></header>
       <main id="content" class="page-content" tabindex="-1" aria-live="polite"></main>
       <footer>SPD VPN · داده‌های عملیاتی سرویس · زمان‌ها از سرور و نمایش به وقت دستگاه شما</footer>
     </div>
