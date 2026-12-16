@@ -27,5 +27,10 @@ internal suspend fun <T> analyticsIO(block:()->T):T=withContext(Dispatchers.IO) 
     catch(_:IllegalArgumentException){throw PremiumProblem(400,"ANALYTICS_INVALID","Invalid analytics parameters")}
     catch(_:Exception){throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics temporarily unavailable")}
 }
-internal fun AnalyticsReport.csv():String = "\uFEFFdate,events,connection_successes,connection_failures,client_observed_bytes,provider_observed_bytes,verified_rewards,manual_revenue_micros,estimated_cost_micros\r\n"+
-    series.joinToString("\r\n") {listOf(it.date,it.events,it.successes,it.failures,it.observedBytes,it.providerBytes,it.rewards,it.manualRevenueMicros,it.estimatedCostMicros).joinToString(",") {v->"\""+v.toString().replace("\"","\"\"")+"\""} }
+internal fun AnalyticsReport.csv():String = "\uFEFFdate,events,connection_successes,connection_failures,client_observed_bytes,provider_observed_bytes,verified_rewards,manual_revenue_micros,estimated_cost_micros,traffic_scope,coverage_start_epoch_ms\r\n"+
+    series.joinToString("\r\n") {listOf(it.date,it.events,it.successes,it.failures,
+        it.observedBytes.takeIf {metrics["observed_client_bytes"]?.value!=null},
+        it.providerBytes.takeIf {metrics["observed_provider_bytes"]?.value!=null},it.rewards,
+        it.manualRevenueMicros.takeIf {metrics["manual_revenue_micros"]?.value!=null},
+        it.estimatedCostMicros.takeIf {metrics["estimated_cost_micros"]?.value!=null},"OBSERVED_ONLY_NOT_PROVIDER_TOTAL",coverageStart)
+        .joinToString(",") {v->"\""+(v?.toString() ?: "").replace("\"","\"\"")+"\""} }
