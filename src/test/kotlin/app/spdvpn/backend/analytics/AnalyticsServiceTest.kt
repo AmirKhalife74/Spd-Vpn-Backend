@@ -62,4 +62,26 @@ class AnalyticsServiceTest {
             assertEquals(0,db.tx {c->c.createStatement().use {q->q.executeQuery("SELECT count(*) FROM events").use {it.next();it.getInt(1)}}})
         }
     }
+    @Test fun additiveMigrationAndBackupRollbackPreserveRecords() {
+        val root=Files.createTempDirectory("analytics-migration")
+        val path=root.resolve("analytics.sqlite");val backup=root.resolve("backup.sqlite")
+        AnalyticsDatabase(path).use {db->AnalyticsService(db){time}.ingest("install-one",null,batch(AnalyticsEvent("event-one",time,"APP_OPEN")))}
+        java.sql.DriverManager.getConnection("jdbc:sqlite:$path").use {c->c.createStatement().use {q->q.execute("DROP TABLE user_days");q.execute("ALTER TABLE sessions DROP COLUMN user_hash");q.execute("PRAGMA user_version=1")}}
+        Files.copy(path,backup)
+        AnalyticsDatabase(path).use {db->assertEquals(1.0,AnalyticsService(db){time}.report("2026-12-16","2026-12-16").metrics.getValue("active_installations").value)}
+        val restored=root.resolve("restored.sqlite");Files.copy(backup,restored)
+        java.sql.DriverManager.getConnection("jdbc:sqlite:$restored").use {c->c.createStatement().use {q->q.executeQuery("PRAGMA user_version").use {it.next();assertEquals(1,it.getInt(1))};q.executeQuery("SELECT count(*) FROM events").use {it.next();assertEquals(1,it.getInt(1))}}}
+    }
+    @Test fun capacityRejectsAtomicallyAndDelayedTicksCannotDuplicateConcurrency()=fixture<Unit> {s->
+        s.saveSettings(AnalyticsSettings(maxRawEvents=1000),"admin")
+        val a=AnalyticsEvent("event-one",time,"CONNECT_SUCCESS",sessionId="session-one")
+        s.ingest("install-one",null,batch(a))
+        s.ingest("install-one",null,batch(a.copy(id="event-two",sessionId="session-two")))
+        s.ingest("install-one",null,batch(a.copy(id="event-old",at=time-1000,kind="SESSION_TICK")))
+        assertEquals(1.0,s.report("2026-12-16","2026-12-16").metrics.getValue("connected_sessions").value)
+        s.db.tx {c->c.createStatement().use {it.execute("UPDATE metadata SET value='1000' WHERE key='raw_count'")}}
+        assertFailsWith<AnalyticsLimitException>{s.ingest("install-one",null,batch(a.copy(id="event-over")))}
+        assertEquals(2.0,s.report("2026-12-16","2026-12-16").metrics.getValue("connection_successes").value)
+    }
+
 }

@@ -8,6 +8,8 @@ import java.util.UUID
 /** Existing provider; only catalog-bound Freemium identities may be mutated. Client counters are never authoritative. */
 class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     private val now: ()->Long=System::currentTimeMillis) {
+    @Volatile var operationalObserver:(String)->Unit = {}
+    fun operationalEvent(kind:String){try {operationalObserver(kind)}catch(_:Exception){}}
     private val lock=Mutex()
     private fun allocate(c: java.sql.Connection,owner: String,day: Long,bytes: Long,max: Long) {
         val current=c.rows("SELECT bytes FROM daily_bytes WHERE owner=? AND day=?",owner,day){it.getLong(1)}.singleOrNull() ?: 0L
@@ -47,6 +49,10 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
             result.quotaBytes!=s.quota || result.expiresAtEpochMillis?.let { it<=s.expires && it>s.expires-1000 }!=true ||
             disabled && result.status!="disabled")fmFail(503,"FREEMIUM_QUOTA_UNCONFIRMED")
         store.tx { it.exec("UPDATE sessions SET applied=1,used=max(used,?),state=CASE WHEN ?=1 THEN 'STOPPED' ELSE state END WHERE id=?",result.usedBytes,if(disabled)1 else 0,s.id) }
+        if(disabled && s.state!="STOPPED") {
+            val reason=when {s.expires<=now()->"TIME";s.used>=s.quota->"TRAFFIC";!store.settings().enabled->"DISABLED";else->"USER"}
+            operationalEvent("FM_STOP_$reason|${s.id}")
+        }
         return store.session(s.id)
     }
     suspend fun start(owner: String, request: FreemiumStart, peer: String): FreemiumView = lock.withLock {
@@ -101,7 +107,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     internal suspend fun reward(reward: VerifiedReward) = lock.withLock {
         val settings=enabled()
         val existing=store.tx { c -> c.rows("SELECT session_id FROM rewards WHERE transaction_id=?",reward.transaction){it.getString(1)}.singleOrNull() }
-        if(existing!=null){val s=store.session(existing);if(!s.applied)apply(s);return@withLock}
+        if(existing!=null){operationalEvent("SSV_REPLAY");val s=store.session(existing);if(!s.applied)apply(s);return@withLock}
         val id=store.tx { c -> c.rows("SELECT session_id FROM offers WHERE nonce_hash=? AND consumed=0 AND expires>=?",hash(reward.customData),reward.timestamp){it.getString(1)}.singleOrNull() } ?: fmFail(403,"REWARD_OFFER_INVALID")
         val s=store.session(id)
         if(s.state=="STOPPED" || now()>s.expires+120_000 || reward.timestamp<s.created || reward.timestamp>s.expires)fmFail(403,"REWARD_SESSION_EXPIRED")
@@ -124,7 +130,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     suspend fun stop(id: String,owner: String) = lock.withLock {
         val s=owned(id,owner)
         store.tx { it.exec("UPDATE sessions SET state='STOPPED',applied=0 WHERE id=?",s.id) }
-        apply(store.session(id));Unit
+        apply(store.session(id));if(s.state!="STOPPED")operationalEvent("FM_STOP_USER|${s.id}");Unit
     }
     suspend fun reconcile() {
         val ids=store.tx { c -> c.rows("SELECT id FROM sessions WHERE cleaned_at IS NULL AND (applied=0 OR state!='STOPPED') ORDER BY applied,created LIMIT 200"){it.getString(1)} }

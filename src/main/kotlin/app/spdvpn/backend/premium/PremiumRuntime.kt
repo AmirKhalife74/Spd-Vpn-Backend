@@ -6,7 +6,7 @@ import app.spdvpn.backend.applicationJson
 import kotlin.time.Duration.Companion.seconds
 
 class PremiumRuntime private constructor(val config: PremiumConfig, val service: PremiumService,
-    private val pg: PasarGuard, val panel: PanelService, internal val apks: HostedAndroidApks) {
+    private val pg: PasarGuard, val panel: PanelService, internal val apks: HostedAndroidApks, val analytics: app.spdvpn.backend.analytics.AnalyticsRuntime?) {
     fun start(scope: CoroutineScope): Job = scope.launch {
         while (isActive) {
             try { service.synchronizePending() }
@@ -16,7 +16,7 @@ class PremiumRuntime private constructor(val config: PremiumConfig, val service:
         }
     }
     internal val provider: PasarGuard get() = pg
-    fun close() = pg.close()
+    fun close() { analytics?.close();pg.close() }
     companion object {
         suspend fun open(config: PremiumConfig, pg: PasarGuard = HttpPasarGuard(config),
             passwords: PasswordHasher = PasswordHasher(), clock: () -> Long = System::currentTimeMillis): PremiumRuntime {
@@ -36,8 +36,13 @@ class PremiumRuntime private constructor(val config: PremiumConfig, val service:
             catch (_: java.io.IOException) {
                 org.slf4j.LoggerFactory.getLogger(PremiumRuntime::class.java).warn("APK orphan cleanup deferred")
             }
+            val analytics=try {
+                val path=config.databasePath.resolveSibling("analytics.sqlite")
+                require(path.toAbsolutePath().normalize()!=config.databasePath.toAbsolutePath().normalize())
+                app.spdvpn.backend.analytics.AnalyticsRuntime(path,database)
+            } catch(_:Exception){null}
             return PremiumRuntime(config, PremiumService(database, security, pg, passwords, clock,
-                purchaseSettings = panel::premiumPurchaseSettings), pg, panel, apks)
+                purchaseSettings = panel::premiumPurchaseSettings), pg, panel, apks, analytics)
         }
     }
 }

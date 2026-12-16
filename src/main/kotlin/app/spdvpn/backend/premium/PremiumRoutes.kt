@@ -1,5 +1,7 @@
 package app.spdvpn.backend.premium
 
+import app.spdvpn.backend.analytics.*
+
 import app.spdvpn.backend.freexray.*
 import app.spdvpn.backend.freemium.*
 import app.spdvpn.backend.operations.*
@@ -27,6 +29,11 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     val service = runtime.service
     val security = service.security
     val config = runtime.config
+    runtime.analytics?.let { analytics ->
+        analytics.freemium=freemium?.service?.store
+        freemium?.service?.operationalObserver=analytics::event
+        analytics.start()
+    }
     val manualRefresh = Mutex()
     var lastManualAttempt = 0L
     fun ApplicationCall.originCheck() {
@@ -49,8 +56,51 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     get("/admin") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/app.js") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("app.js", ContentType.Application.JavaScript) }
+    get("/admin/shell.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("shell.js",ContentType.Application.JavaScript)}
+    get("/admin/finance.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("finance.js",ContentType.Application.JavaScript)}
+    get("/admin/analytics.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("analytics.js",ContentType.Application.JavaScript)}
     get("/admin/styles.css") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("styles.css", ContentType.Text.CSS) }
+    fun analyticsService()=runtime.analytics?.service ?: throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics not configured")
     route("/admin/api") {
+        post("/analytics/refresh") {
+            val actor=call.admin(true).username
+            val rt=runtime.analytics ?: throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics not configured")
+            rt.refresh()
+            service.database.tx {c->service.database.audit(c,actor,"ANALYTICS_REFRESH",System.currentTimeMillis())}
+            call.respond(ApiResponse(data=mapOf("refreshed" to true)))
+        }
+        get("/analytics/report") {
+            call.admin();val from=call.request.queryParameters["from"] ?: java.time.LocalDate.now(java.time.ZoneOffset.UTC).minusDays(6).toString()
+            val to=call.request.queryParameters["to"] ?: java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()
+            call.respond(ApiResponse(data=analyticsIO { analyticsService().report(from,to).let { report ->report.copy(integrations=report.integrations+mapOf(
+                "sourceSnapshot" to if(runtime.analytics?.sourceError==true)"STALE_SOURCE_ERROR" else "CACHED_LOCAL_SOURCES",
+                "callbackDrops" to (runtime.analytics?.dropped?.get() ?: 0).toString())) } }))
+        }
+        get("/analytics/breakdown") {
+            call.admin();val p=call.request.queryParameters
+            call.respond(ApiResponse(data=analyticsIO { analyticsService().page(p["from"].orEmpty(),p["to"].orEmpty(),p["dimension"] ?: "server",p["q"].orEmpty(),p["sort"] ?: "bytes",call.offset(),call.limit()) }))
+        }
+        get("/analytics/export") {
+            val actor=call.admin().username;val p=call.request.queryParameters
+            val report=analyticsIO {analyticsService().report(p["from"].orEmpty(),p["to"].orEmpty())}
+            service.database.tx {c->service.database.audit(c,actor,"ANALYTICS_EXPORT",System.currentTimeMillis())}
+            call.response.header(HttpHeaders.ContentDisposition,"attachment; filename=spd-analytics.csv")
+            call.respondText(report.csv(),ContentType.Text.CSV)
+        }
+        get("/analytics/settings") {call.admin();call.respond(ApiResponse(data=analyticsIO {analyticsService().settings()}))}
+        put("/analytics/settings") {
+            val actor=call.admin(true).username;val value=call.analyticsBody<AnalyticsSettings>()
+            val result=analyticsIO {analyticsService().saveSettings(value,actor)}
+            service.database.tx {c->service.database.audit(c,actor,"ANALYTICS_SETTINGS",System.currentTimeMillis())}
+            call.respond(ApiResponse(data=result))
+        }
+        post("/analytics/ledger") {
+            val actor=call.admin(true).username;val value=call.analyticsBody<LedgerEntry>()
+            val result=analyticsIO {analyticsService().ledger(value,actor)}
+            service.database.tx {c->service.database.audit(c,actor,"ANALYTICS_MANUAL_LEDGER",System.currentTimeMillis())}
+            call.respond(ApiResponse(data=result))
+        }
+
         intercept(io.ktor.server.application.ApplicationCallPipeline.Call) { call.response.header(HttpHeaders.CacheControl, "no-store") }
         get("/freemium") {
             call.admin()
@@ -334,11 +384,30 @@ fun Route.premiumPublicRoutes(runtime: PremiumRuntime, json: Json, operations:Op
         response.header(HttpHeaders.CacheControl, "no-store")
         return security.owner(request.headers[HttpHeaders.Authorization]?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer "))
     }
+    fun ApplicationCall.pushRequestPeer()=pushPeer(request.origin.remoteHost,request.headers["X-SPD-Client-IP"],trustedPushProxyPeers)
+    fun analyticsService()=runtime.analytics?.service ?: throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics not configured")
+    get("/v2/analytics/status") { call.respond(ApiResponse(data=mapOf("available" to (runtime.analytics?.service?.settings()?.enabled==true)))) }
+    post("/v2/analytics/installations") {
+        val body=call.analyticsBody<Map<String,Boolean>>()
+        if(body!=mapOf("accepted" to true))throw PremiumProblem(400,"ANALYTICS_CONSENT","Analytics consent required")
+        val op=requiredOperations(operations)
+        val peer=call.pushRequestPeer()
+        val issued=analyticsIO { if(!analyticsService().settings().enabled)throw PremiumProblem(503,"ANALYTICS_DISABLED","Analytics is disabled");op.enroll(peer).also { op.installations.activateForFreemium(it.installationId,it.credential) } }
+        call.respond(ApiResponse(data=issued))
+    }
+    post("/v2/analytics/events") {
+        val body=call.analyticsBody<EventBatch>()
+        val op=requiredOperations(operations)
+        val id=call.request.headers["X-Installation-Id"] ?: throw PremiumProblem(401,"ANALYTICS_INSTALLATION","Installation required")
+        analyticsIO {op.installations.verify(id,call.request.headers["X-Installation-Key"])}
+        val auth=call.request.headers[HttpHeaders.Authorization]
+        val subject=if(auth==null)null else runtime.service.notificationAudience(auth).subject
+        call.respond(ApiResponse(data=analyticsIO { analyticsService().ingest(id,subject,body) }))
+    }
     get("/v1/product") {
         call.response.header(HttpHeaders.CacheControl, "no-store")
         call.respond(ApiResponse(data = service.product()))
     }
-    fun ApplicationCall.pushRequestPeer()=pushPeer(request.origin.remoteHost,request.headers["X-SPD-Client-IP"],trustedPushProxyPeers)
     route("/v1/app") {
         get("/bootstrap") {
             val platform = ClientPlatform.entries.firstOrNull { it.name == call.request.queryParameters["platform"] } ?: bad("platform معتبر نیست")

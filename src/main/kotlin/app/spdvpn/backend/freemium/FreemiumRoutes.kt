@@ -58,9 +58,19 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
         delete("/sessions/{id}") { val owner=call.owner();withContext(Dispatchers.IO){active().service.stop(call.parameters["id"].orEmpty(),owner)};call.respond(ApiResponse(data=mapOf("stopped" to true))) }
         get("/ssv") {
             withContext(Dispatchers.IO) {
-                val rt=active();val reward=rt.ssv.verifyOrSetup(call.request.queryString())
-                if(reward==null)call.application.environment.log.info("Freemium SSV console setup verified; no quota granted")
-                else { rt.service.reward(reward);call.application.environment.log.info("Freemium SSV reward applied") }
+                val rt=active()
+                val reward=try {rt.ssv.verifyOrSetup(call.request.queryString())}
+                    catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                    catch(error:Exception){rt.service.operationalEvent("SSV_INVALID");throw error}
+                if(reward==null){rt.service.operationalEvent("SSV_SETUP");call.application.environment.log.info("Freemium SSV console setup verified; no quota granted")}
+                else {
+                    rt.service.operationalEvent("SSV_VALID")
+                    try {rt.service.reward(reward)}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                    catch(error:Exception){rt.service.operationalEvent("SSV_APPLY_FAILED");throw error}
+                    call.application.environment.log.info("Freemium SSV reward applied")
+                }
+
+
             }
             call.respondText("ok")
         }
