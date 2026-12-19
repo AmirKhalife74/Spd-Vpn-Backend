@@ -1,7 +1,7 @@
 "use strict";
 // Reuses the existing same-origin, static Ktor panel structure. Remote text is never HTML.
 const $ = id => document.getElementById(id);
-const titles = {"fm-analytics":"آمار فریمیوم",finance:"درآمد و هزینه","analytics-settings":"تنظیمات آمار",freemium:"فریمیوم / Freemium",notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"نمای کلی",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
+const titles = {"fm-analytics":"آمار فریمیوم",finance:"درآمد و هزینه","analytics-settings":"تنظیمات آمار",freemium:"فریمیوم / Freemium",notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"داشبورد",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
 let csrf = "", generation = 0, detailTimer, toastTimer, currentPage = "dashboard";
 const fa = {format:value=>new Intl.NumberFormat(globalThis.spdUi?.lang==="en"?"en-US":"fa-IR").format(value)};
 function ut(value){return globalThis.spdUi?.translate(value)??value;}
@@ -93,6 +93,16 @@ async function navigate() {
 }
 async function dashboard(g) { await analyticsDashboard(g,"overview"); }
 
+// Shared by create/list/detail; keep outside dashboard rendering.
+function deviceLimitField(value) {
+  return field(ut("حداکثر دستگاه‌های مجاز ورود (خالی یعنی نامحدود)"),"maxActiveDevices","number",value??"",
+    {min:1,max:2147483647,step:1,dir:"ltr"});
+}
+function deviceLimitValue(data) {
+  const value=data.get("maxActiveDevices");
+  return value===""?null:Number(value);
+}
+const deviceLimit = account => account.maxActiveDevices==null?ut("نامحدود"):fa.format(account.maxActiveDevices);
 async function users(g,offset=0,q="") {
   const [page,planList]=await Promise.all([api(`users?limit=20&offset=${offset}&q=${encodeURIComponent(q)}`),api("plans")]);
   const eligible=assignablePlans(planList);

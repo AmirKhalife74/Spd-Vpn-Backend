@@ -140,3 +140,13 @@ test("release policy preserves independent metadata, reminders and localized not
   assert.equal(app.context.releasePolicy(data).reminderIntervalSeconds,7200);
   assert.equal(app.context.releasePolicy(data).notificationsEnabled,false);
 });
+
+test("device-limit helpers remain available and preserve nullable creation/edit protocol", () => {
+  const app = panel(async () => json(200, { success: true, data: {} }));
+  assert.equal(app.context.deviceLimitValue(new Map([["maxActiveDevices", ""]])), null);
+  for (const limit of [1, 2, 3, 2147483647]) {
+    assert.equal(app.context.deviceLimitValue(new Map([["maxActiveDevices", String(limit)]])), limit);
+  }
+  assert.equal(vm.runInContext('deviceLimit({maxActiveDevices:null})', app.context), "نامحدود");
+  assert.equal(typeof app.context.deviceLimitField, "function");
+});

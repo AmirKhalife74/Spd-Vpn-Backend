@@ -2,14 +2,17 @@
   "name": "spd-ktor-admin-checks",
   "private": true,
   "scripts": {
-    "check": "node --check src/main/resources/admin/app.js",
-    "test": "node --test scripts/admin-api-test.mjs",
+    "check": "node scripts/admin-reference-check.mjs",
+    "test": "node scripts/admin-reference-check.mjs && node --test scripts/admin-api-test.mjs",
     "test:free-xray-ui": "node scripts/free-xray-admin-browser-test.mjs",
     "test:browser": "node scripts/admin-browser-test.mjs",
     "test:announcements-ui": "node scripts/admin-announcement-localization-browser-test.mjs",
-    "test:updates-ui": "node scripts/admin-updates-browser-test.mjs"
+    "test:updates-ui": "node scripts/admin-updates-browser-test.mjs",
+    "test:admin-all-pages": "node scripts/admin-all-pages-browser-test.mjs"
   },
   "devDependencies": {
+    "eslint": "9.39.1",
+    "globals": "16.5.0",
     "playwright": "1.64.1"
   }
 }
