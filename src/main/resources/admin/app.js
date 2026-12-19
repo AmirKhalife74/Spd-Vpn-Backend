@@ -5,9 +5,9 @@ const titles = {"fm-analytics":"آمار فریمیوم",finance:"درآمد و 
 let csrf = "", generation = 0, detailTimer, toastTimer, currentPage = "dashboard";
 const fa = {format:value=>new Intl.NumberFormat(globalThis.spdUi?.lang==="en"?"en-US":"fa-IR").format(value)};
 function ut(value){return globalThis.spdUi?.translate(value)??value;}
-const date = value => value == null ? "بدون انقضای زمانی" : new Date(value).toLocaleString(globalThis.spdUi?.lang==="en"?"en-GB":"fa-IR");
-const quota = (value, known = true) => !known ? "نامشخص" : value == null ? "نامحدود" : fa.format(value / 1073741824) + " GiB";
-const usage = value => value == null ? "نامشخص" : fa.format(value / 1073741824) + " GiB";
+const date = value => value == null ? ut("بدون انقضای زمانی") : new Date(value).toLocaleString(globalThis.spdUi?.lang==="en"?"en-GB":"fa-IR");
+const quota = (value, known = true) => !known ? ut("نامشخص") : value == null ? ut("نامحدود") : fa.format(value / 1073741824) + " GiB";
+const usage = value => value == null ? ut("نامشخص") : fa.format(value / 1073741824) + " GiB";
 const syncNames = {PENDING:"در انتظار همگام‌سازی",SYNCED:"تأیید شده",FAILED:"نیاز به بررسی"};
 function node(tag, attrs = {}, children = []) {
   const e = document.createElement(tag);
@@ -79,7 +79,7 @@ function details(values) {return node("dl",{},values.flatMap(([label,value])=>[t
 function table(headers,rows) {return node("div",{className:"table-wrap"},node("table",{},[
   node("thead",{},node("tr",{},headers.map(h=>text("th",h)))),
   node("tbody",{},rows.length?rows.map(row=>node("tr",{},row.map(value=>node("td",{},value)))):node("tr",{},node("td",{colSpan:headers.length,className:"empty",text:ut("هنوز داده‌ای وجود ندارد")}))) ]));}
-function pagination(total,offset,limit,action) {const prev=button(ut("قبلی"),()=>action(Math.max(0,offset-limit)));prev.disabled=offset===0;const next=button(ut("بعدی"),()=>action(offset+limit));next.disabled=offset+limit>=total;return node("div",{className:"pagination"},[prev,text("small",`${fa.format(total)} رکورد`),next]);}
+function pagination(total,offset,limit,action) {const prev=button(ut("قبلی"),()=>action(Math.max(0,offset-limit)));prev.disabled=offset===0;const next=button(ut("بعدی"),()=>action(offset+limit));next.disabled=offset+limit>=total;return node("div",{className:"pagination"},[prev,text("small",`${fa.format(total)} ${globalThis.spdUi?.lang==="en"?"records":"رکورد"}`),next]);}
 function render(children,expected) {if(expected!==generation)return;$("content").replaceChildren(...children);}
 async function navigate() {
   clearTimeout(detailTimer);const expected=++generation;

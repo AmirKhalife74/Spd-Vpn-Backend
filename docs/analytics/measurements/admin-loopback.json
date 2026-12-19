@@ -3,17 +3,17 @@
   "baseline": "8b4c5ae",
   "notes": "Old dashboard has fewer metrics; HTTP/UI comparisons are workload observations, not an equivalent-report speedup.",
   "before": {
-    "httpMedianMs": 2.3999999910593033,
-    "httpP95Ms": 3.2999999970197678,
-    "loginToDashboardMs": 112.79870900000003,
-    "jsHeapUsedBytes": 2826540,
+    "httpMedianMs": 5.600000000093132,
+    "httpP95Ms": 11.100000000093132,
+    "loginToDashboardMs": 398.37691700000005,
+    "jsHeapUsedBytes": 2826336,
     "domNodes": 89
   },
   "after": {
-    "httpMedianMs": 1.7000000029802322,
-    "httpP95Ms": 2.2000000029802322,
-    "loginToDashboardMs": 112.72862500000008,
-    "jsHeapUsedBytes": 3387592,
+    "httpMedianMs": 3.8999999999068677,
+    "httpP95Ms": 7.600000000093132,
+    "loginToDashboardMs": 337.4676669999999,
+    "jsHeapUsedBytes": 3411376,
     "domNodes": 457
   }
 }

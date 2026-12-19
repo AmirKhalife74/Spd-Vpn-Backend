@@ -94,12 +94,14 @@ class AnalyticsServiceTest {
             s.ingest("install-one",null,batch(AnalyticsEvent("next-day",clock,"APP_OPEN")))
             clock=time
             val r=s.report("2026-11-01","2026-12-16")
+            assertEquals(time-31*AnalyticsService.DAY,r.retainedFrom)
             assertEquals(100.0,r.metrics.getValue("retention_d1").value)
             assertEquals(0.0,r.metrics.getValue("retention_d7").value)
             assertSame(r,s.report("2026-11-01","2026-12-16"))
             repeat(2){s.importFact("VERIFIED_REWARDS","transaction-one","FM_REWARD",time)}
             val changed=s.report("2026-11-01","2026-12-16")
             assertNotSame(r,changed);assertEquals(1.0,changed.metrics.getValue("verified_rewards").value)
+            assertNull(changed.metrics.getValue("cost_per_reward_micros").value)
             assertNull(changed.metrics.getValue("freemium_to_premium").value)
         }
     }

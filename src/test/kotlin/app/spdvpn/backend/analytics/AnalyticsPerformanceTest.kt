@@ -24,8 +24,10 @@ class AnalyticsPerformanceTest {
    val cold=System.nanoTime();val report=service.report("2026-12-16","2026-12-16");val coldMs=(System.nanoTime()-cold)/1e6
    assertEquals(5000.0,report.metrics.getValue("active_installations").value)
    val warm=(0 until 30).map {val t=System.nanoTime();service.report("2026-12-16","2026-12-16");(System.nanoTime()-t)/1e6}.sorted()
+   val aggregateRows=query("SELECT count(*) FROM hourly").first
+   assertEquals(2,aggregateRows)
    val heapAfter=Runtime.getRuntime().let{it.totalMemory()-it.freeMemory()}
-   val result="""{"syntheticEvents":100000,"installations":5000,"rawQueryMedianMs":${raw[15]},"rawQueryP95Ms":${raw[28]},"aggregateQueryMedianMs":${aggregate[15]},"aggregateQueryP95Ms":${aggregate[28]},"coldReportMs":$coldMs,"cachedReportMedianMs":${warm[15]},"cachedReportP95Ms":${warm[28]},"heapBeforeBytes":$heapBefore,"heapAfterBytes":$heapAfter,"databaseBytes":${Files.size(db.path)},"elapsedMs":${(System.nanoTime()-started)/1e6}}"""
+   val result="""{"syntheticEvents":100000,"aggregateRows":$aggregateRows,"installations":5000,"rawQueryMedianMs":${raw[15]},"rawQueryP95Ms":${raw[28]},"aggregateQueryMedianMs":${aggregate[15]},"aggregateQueryP95Ms":${aggregate[28]},"coldReportMs":$coldMs,"cachedReportMedianMs":${warm[15]},"cachedReportP95Ms":${warm[28]},"heapBeforeBytes":$heapBefore,"heapAfterBytes":$heapAfter,"databaseBytes":${Files.size(db.path)},"elapsedMs":${(System.nanoTime()-started)/1e6}}"""
    Files.writeString(java.nio.file.Path.of("/tmp/spd-analytics-performance.json"),result)
    println(result)
   }

@@ -175,3 +175,15 @@ Automatic Xray-only Free mode and reversible legacy worker switches: [configurat
 Passive Free Xray session evidence uses a bounded anonymous API and cannot override server health. See [client evidence, privacy, ranking and rollback](docs/free-xray-client-health.md).
 
 The [persistent Healthy Server Pool](docs/free-xray-healthy-pool.md) retains qualified endpoints across restarts, pauses discovery at capacity, and provides bounded revalidation and failure confirmation through Admin settings.
+
+## Operational analytics and Admin dashboards (local implementation)
+
+The existing Admin Panel now includes optional operational analytics, Freemium/SSV
+observations and a clearly labeled manual finance/cost model. It uses a separate
+`analytics.sqlite` beside `SPD_DATABASE_PATH`; no additional infrastructure or
+PasarGuard polling is required. New Android telemetry is separately opt-in.
+
+See the [implementation and verification report](docs/analytics/verification.md),
+[metric/source audit](docs/analytics/audit.md), [performance measurements](docs/analytics/performance.md),
+[financial provenance](docs/analytics/finance.md), and [privacy/rollback procedure](docs/analytics/security-and-rollback.md).
+Missing provider traffic, payment or AdMob reporting data is explicitly unavailable.
