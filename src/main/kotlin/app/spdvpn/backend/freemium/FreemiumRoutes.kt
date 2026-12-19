@@ -17,6 +17,12 @@ import kotlinx.serialization.json.Json
 
 @kotlinx.serialization.Serializable private data class EnrollmentAcceptance(val accepted: Boolean = false)
 
+private fun ssvErrorStatus(error: Exception): Pair<Int,String> = when(error) {
+    is FreemiumProblem -> error.status to error.code
+    is app.spdvpn.backend.premium.PremiumProblem -> error.status to error.code
+    else -> 500 to "SSV_ERROR"
+}
+
 private suspend inline fun <reified T> ApplicationCall.freemiumBody(json: Json): T = withTimeout(3000) {
     if(request.contentType().withoutParameters()!=ContentType.Application.Json)fmFail(400,"REQUEST_INVALID")
     val channel=receiveChannel();val buffer=ByteArray(4097);var size=0
@@ -66,8 +72,8 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
                 val reward=try {rt.ssv.verifyOrSetup(call.request.queryString())}
                     catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
                     catch(error:Exception){rt.service.operationalEvent("SSV_INVALID")
-                        val problem=error as? app.spdvpn.backend.premium.PremiumProblem
-                        call.application.environment.log.warn("Freemium SSV verification rejected status={} code={}",problem?.status ?: 500,problem?.code ?: "SSV_ERROR")
+                        val (status,code)=ssvErrorStatus(error)
+                        call.application.environment.log.warn("Freemium SSV verification rejected status={} code={}",status,code)
                         throw error}
                 if(reward==null){rt.service.operationalEvent("SSV_SETUP");call.application.environment.log.info("Freemium SSV console setup verified; no quota granted")}
                 else {
@@ -76,8 +82,8 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
                     call.application.environment.log.info("Freemium SSV signature verified ref={}",ref)
                     try {rt.service.reward(reward)}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
                     catch(error:Exception){rt.service.operationalEvent("SSV_APPLY_FAILED")
-                        val problem=error as? app.spdvpn.backend.premium.PremiumProblem
-                        call.application.environment.log.warn("Freemium SSV reward not applied ref={} status={} code={}",ref,problem?.status ?: 500,problem?.code ?: "SSV_APPLY_ERROR")
+                        val (status,code)=ssvErrorStatus(error)
+                        call.application.environment.log.warn("Freemium SSV reward not applied ref={} status={} code={}",ref,status,code)
                         throw error}
                     call.application.environment.log.info("Freemium SSV reward applied ref={}",ref)
                 }
