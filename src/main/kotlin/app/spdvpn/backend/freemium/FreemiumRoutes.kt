@@ -54,20 +54,32 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
         }
         get("/sessions/{id}") { val owner=call.owner();call.respond(ApiResponse(data=withContext(Dispatchers.IO){active().service.status(call.parameters["id"].orEmpty(),owner)})) }
         get("/sessions/{id}/profile") { val owner=call.owner();call.respond(ApiResponse(data=withContext(Dispatchers.IO){active().service.profile(call.parameters["id"].orEmpty(),owner)})) }
-        post("/sessions/{id}/offer") { val owner=call.owner();call.respond(ApiResponse(data=withContext(Dispatchers.IO){active().service.offer(call.parameters["id"].orEmpty(),owner)})) }
+        post("/sessions/{id}/offer") { val owner=call.owner()
+            val offer=withContext(Dispatchers.IO){active().service.offer(call.parameters["id"].orEmpty(),owner)}
+            call.application.environment.log.info("Freemium SSV offer issued ref={}",hash(offer.customData).take(12))
+            call.respond(ApiResponse(data=offer)) }
         delete("/sessions/{id}") { val owner=call.owner();withContext(Dispatchers.IO){active().service.stop(call.parameters["id"].orEmpty(),owner)};call.respond(ApiResponse(data=mapOf("stopped" to true))) }
         get("/ssv") {
             withContext(Dispatchers.IO) {
+                call.application.environment.log.info("Freemium SSV callback received")
                 val rt=active()
                 val reward=try {rt.ssv.verifyOrSetup(call.request.queryString())}
                     catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-                    catch(error:Exception){rt.service.operationalEvent("SSV_INVALID");throw error}
+                    catch(error:Exception){rt.service.operationalEvent("SSV_INVALID")
+                        val problem=error as? app.spdvpn.backend.premium.PremiumProblem
+                        call.application.environment.log.warn("Freemium SSV verification rejected status={} code={}",problem?.status ?: 500,problem?.code ?: "SSV_ERROR")
+                        throw error}
                 if(reward==null){rt.service.operationalEvent("SSV_SETUP");call.application.environment.log.info("Freemium SSV console setup verified; no quota granted")}
                 else {
+                    val ref=hash(reward.customData).take(12)
                     rt.service.operationalEvent("SSV_VALID")
+                    call.application.environment.log.info("Freemium SSV signature verified ref={}",ref)
                     try {rt.service.reward(reward)}catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
-                    catch(error:Exception){rt.service.operationalEvent("SSV_APPLY_FAILED");throw error}
-                    call.application.environment.log.info("Freemium SSV reward applied")
+                    catch(error:Exception){rt.service.operationalEvent("SSV_APPLY_FAILED")
+                        val problem=error as? app.spdvpn.backend.premium.PremiumProblem
+                        call.application.environment.log.warn("Freemium SSV reward not applied ref={} status={} code={}",ref,problem?.status ?: 500,problem?.code ?: "SSV_APPLY_ERROR")
+                        throw error}
+                    call.application.environment.log.info("Freemium SSV reward applied ref={}",ref)
                 }
 
 
