@@ -238,8 +238,8 @@ fun Application.configureApplication(
     routing {
         route("/") {
             install(CORS, publicCors)
-            apiRoutes(service, config.proberSharedSecret, json)
-            freeXrayPublicRoutes(freeXray)
+            apiRoutes(service, config.proberSharedSecret, json) { premium?.panel?.vpnFeatures()?.freeEnabled ?: true }
+            freeXrayPublicRoutes(freeXray) { premium?.panel?.vpnFeatures()?.freeEnabled ?: true }
             freemiumRoutes(freemium,operations,json,System.getenv("PUSH_TRUSTED_PROXY_PEERS").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet())
             if (premium != null) premiumPublicRoutes(premium, json,operations,System.getenv("PUSH_TRUSTED_PROXY_PEERS").orEmpty().split(',').map(String::trim).filter(String::isNotEmpty).toSet())
         }

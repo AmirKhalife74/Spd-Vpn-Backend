@@ -117,12 +117,19 @@ data class RecommendationDraft(
 )
 
 @Serializable
+data class VpnFeatureAvailability(val freeEnabled: Boolean = true, val freemiumEnabled: Boolean = true, val revision: Long = 0)
+
+@Serializable
+data class VpnFeatureUpdate(val freeEnabled: Boolean, val freemiumEnabled: Boolean, val expectedRevision: Long)
+
+@Serializable
 data class PanelContentSnapshot(
     val schemaVersion: Int = 1,
     val releases: List<ManagedRelease> = emptyList(),
     val announcements: List<ManagedAnnouncement> = emptyList(),
     val recommendation: ServerRecommendation? = null,
     val premiumPurchase: PremiumPurchaseSettings = PremiumPurchaseSettings(),
+    val vpnFeatures: VpnFeatureAvailability = VpnFeatureAvailability(),
     val androidApk: HostedApk? = null,
     val androidApkDraft: HostedApk? = null,
 )
@@ -156,6 +163,7 @@ data class AppBootstrapData(
     val update: AppUpdate? = null,
     val announcements: List<ManagedAnnouncement> = emptyList(),
     val recommendation: ServerRecommendation? = null,
+    val vpnFeatures: VpnFeatureAvailability = VpnFeatureAvailability(),
 )
 
 @Serializable

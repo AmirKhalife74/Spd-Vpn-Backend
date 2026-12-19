@@ -29,6 +29,7 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     val service = runtime.service
     val security = service.security
     val config = runtime.config
+    freemium?.service?.featureAvailability = {runtime.panel.vpnFeatures().freemiumEnabled}
     runtime.analytics?.let { analytics ->
         analytics.freemium=freemium?.service?.store
         freemium?.service?.operationalObserver=analytics::event
@@ -56,12 +57,23 @@ fun Route.premiumRoutes(runtime: PremiumRuntime, catalog: CatalogService, json: 
     get("/admin") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/") { call.respondAsset("index.html", ContentType.Text.Html) }
     get("/admin/app.js") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("app.js", ContentType.Application.JavaScript) }
+    get("/admin/features.js") {call.respondAsset("features.js",ContentType.Application.JavaScript)}
     get("/admin/shell.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("shell.js",ContentType.Application.JavaScript)}
     get("/admin/finance.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("finance.js",ContentType.Application.JavaScript)}
     get("/admin/analytics.js") {call.response.header(HttpHeaders.CacheControl,"no-cache");call.respondAsset("analytics.js",ContentType.Application.JavaScript)}
     get("/admin/styles.css") { call.response.header(HttpHeaders.CacheControl, "no-cache"); call.respondAsset("styles.css", ContentType.Text.CSS) }
     fun analyticsService()=runtime.analytics?.service ?: throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics not configured")
     route("/admin/api") {
+        get("/vpn-features") { call.admin();call.respond(ApiResponse(data=runtime.panel.vpnFeatures())) }
+        put("/vpn-features") {
+            val actor=call.admin(true).username
+            val value=call.smallBody<app.spdvpn.backend.panel.VpnFeatureUpdate>(json)
+            if(value.expectedRevision<0)throw PremiumProblem(400,"FEATURES_INVALID","Invalid feature revision")
+            val saved=runtime.panel.updateVpnFeatures(value)
+            service.database.tx {c->service.database.audit(c,actor,"VPN_FEATURES_CHANGED:free=${saved.freeEnabled}:freemium=${saved.freemiumEnabled}",System.currentTimeMillis())}
+            call.respond(ApiResponse(data=saved))
+        }
+
         post("/analytics/refresh") {
             val actor=call.admin(true).username
             val rt=runtime.analytics ?: throw PremiumProblem(503,"ANALYTICS_UNAVAILABLE","Analytics not configured")

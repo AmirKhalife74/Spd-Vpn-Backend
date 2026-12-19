@@ -38,6 +38,7 @@ fun Route.apiRoutes(
     service: CatalogService,
     proberSharedSecret: String?,
     json: Json,
+    freeEnabled:suspend ()->Boolean = {true},
 ) {
     get("/") {
         call.respond(ApiResponse(data = ServiceInfo()))
@@ -57,6 +58,7 @@ fun Route.apiRoutes(
         }
 
         get("/countries") {
+            if(!freeEnabled())throw app.spdvpn.backend.premium.PremiumProblem(403,"FREE_DISABLED","Free VPN is unavailable")
             val snapshot = service.currentSnapshot()
             val source = service.sourceMetadata(snapshot)
             if (call.respondNotModifiedIfMatched(snapshot.version, call.request.queryString())) return@get
@@ -73,6 +75,7 @@ fun Route.apiRoutes(
         }
 
         get("/servers") {
+            if(!freeEnabled())throw app.spdvpn.backend.premium.PremiumProblem(403,"FREE_DISABLED","Free VPN is unavailable")
             val query = call.toServerQuery()
             val snapshot = service.currentSnapshot()
             val health = service.serverHealthSnapshot()
@@ -102,6 +105,7 @@ fun Route.apiRoutes(
         }
 
         get("/servers/{id}/config") {
+            if(!freeEnabled())throw app.spdvpn.backend.premium.PremiumProblem(403,"FREE_DISABLED","Free VPN is unavailable")
             val id = call.parameters["id"]?.takeIf(String::isNotBlank)
                 ?: throw ApiBadRequestException("Server id is required")
             val snapshot = service.currentSnapshot()

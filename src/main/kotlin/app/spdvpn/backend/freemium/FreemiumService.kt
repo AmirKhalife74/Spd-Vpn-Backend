@@ -8,6 +8,7 @@ import java.util.UUID
 /** Existing provider; only catalog-bound Freemium identities may be mutated. Client counters are never authoritative. */
 class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     private val now: ()->Long=System::currentTimeMillis) {
+    @Volatile var featureAvailability:suspend ()->Boolean = {true}
     @Volatile var operationalObserver:(String)->Unit = {}
     fun operationalEvent(kind:String){try {operationalObserver(kind)}catch(_:Exception){}}
     private val lock=Mutex()
@@ -58,6 +59,12 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
     suspend fun start(owner: String, request: FreemiumStart, peer: String): FreemiumView = lock.withLock {
         val settings=enabled();if(!request.accepted || !request.operation.matches(Regex("[A-Za-z0-9_-]{16,128}")))fmFail(400,"OFFER_ACCEPTANCE_REQUIRED")
         val ownerHash=hash(owner)
+        val recovered=store.tx {c->c.rows("SELECT id FROM sessions WHERE owner=? AND operation=?",ownerHash,request.operation){it.getString(1)}.singleOrNull()}
+        if(recovered!=null) {
+            val prior=store.session(recovered)
+            if(prior.applied)return@withLock view(prior)
+        }
+        if(!featureAvailability())fmFail(503,"FREEMIUM_DISABLED")
         val id=store.tx { c ->
             c.rows("SELECT id FROM sessions WHERE owner=? AND operation=?",ownerHash,request.operation){it.getString(1)}.singleOrNull()?.let { return@tx it }
             with(store){c.limit("start-peer:"+hash(peer),10,3_600_000,now())}
@@ -92,6 +99,7 @@ class FreemiumService(val store: FreemiumStore, private val pg: PasarGuard,
         FreemiumProfile(view(s.copy(used=maxOf(s.used,r.usedBytes))),profile.summary.id,profile.config.toString())
     }
     suspend fun offer(id: String,owner: String): FreemiumOffer = lock.withLock {
+        if(!featureAvailability())fmFail(503,"FREEMIUM_DISABLED")
         val settings=enabled();val s=owned(id,owner)
         if(s.cleanedAt!=null || !s.applied || s.state=="STOPPED" || s.expires<=now() || s.used>=s.quota)fmFail(403,"SESSION_EXPIRED")
         val data=nonce();val until=minOf(s.expires,now()+120_000)

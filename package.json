@@ -8,7 +8,8 @@
     "test:browser": "node scripts/admin-browser-test.mjs",
     "test:announcements-ui": "node scripts/admin-announcement-localization-browser-test.mjs",
     "test:updates-ui": "node scripts/admin-updates-browser-test.mjs",
-    "test:admin-all-pages": "node scripts/admin-all-pages-browser-test.mjs"
+    "test:admin-all-pages": "node scripts/admin-all-pages-browser-test.mjs",
+    "test:features-ui": "node scripts/admin-features-browser-test.mjs"
   },
   "devDependencies": {
     "eslint": "9.39.1",

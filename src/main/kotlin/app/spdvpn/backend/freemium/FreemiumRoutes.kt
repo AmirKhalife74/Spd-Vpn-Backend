@@ -39,7 +39,7 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
         fun active()=runtime ?: fmFail(503,"FREEMIUM_DISABLED")
         post("/installation") {
             val rt=active()
-            if(!rt.service.store.settings().enabled)fmFail(503,"FREEMIUM_DISABLED")
+            if(!rt.service.store.settings().enabled || !rt.service.featureAvailability())fmFail(503,"FREEMIUM_DISABLED")
             if(!call.freemiumBody<EnrollmentAcceptance>(json).accepted)fmFail(400,"OFFER_ACCEPTANCE_REQUIRED")
             val op=operations ?: fmFail(503,"INSTALLATION_UNAVAILABLE")
             call.respond(ApiResponse(data=withContext(Dispatchers.IO){

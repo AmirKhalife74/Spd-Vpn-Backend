@@ -94,7 +94,7 @@ class FreeXrayRuntime private constructor(
     val reportReceipt: String? = null,
 )
 
-fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
+fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null, freeEnabled:suspend ()->Boolean = {true}) {
     get("/v2/free/provider") {
         call.response.header(HttpHeaders.CacheControl, "no-store")
         val settings = withContext(Dispatchers.IO) { runtime?.catalog?.settings() }
@@ -126,6 +126,9 @@ fun Route.freeXrayPublicRoutes(runtime: FreeXrayRuntime? = null) {
         }
     }
     route("/v2/free/servers") {
+        intercept(io.ktor.server.application.ApplicationCallPipeline.Call) {
+            if(!freeEnabled())throw app.spdvpn.backend.premium.PremiumProblem(403,"FREE_DISABLED","Free VPN is unavailable")
+        }
         get {
             val servers = diverseFreeShortlist(runtime?.published().orEmpty()).map { (candidate, score) ->
                 FreeXrayServer(candidate.endpointId, candidate.revision, candidate.expiresAt, score, candidate.countryCode)

@@ -71,6 +71,14 @@ class FreemiumRoutesTest {
             assertEquals(0,service.status(session,id).rewardCount)
             assertEquals(50_000_000L,pg.remote!!.quotaBytes)
             // Setup acknowledgement must not consume this real offer or create a grant.
+            premium.runtime.panel.updateVpnFeatures(app.spdvpn.backend.panel.VpnFeatureUpdate(true,false,0))
+            assertEquals(503,client.post("/v2/freemium/installation"){contentType(ContentType.Application.Json);setBody("""{"accepted":true}""")}.status.value)
+            assertEquals(503,post("/v2/freemium/sessions",body.replace("http-1","http-2")).status.value)
+            assertEquals(503,post("/v2/freemium/sessions/$session/offer").status.value)
+            assertEquals(200,post("/v2/freemium/sessions",body).status.value) // same owned session, no new grant
+            assertEquals(200,client.get("/v2/freemium/sessions/$session"){header("X-Installation-Id",id);header("X-Installation-Key",key)}.status.value)
+            // Valid signed completion for the previously-issued offer must still be honored.
+
 
             assertEquals(403,client.get("/v2/freemium/ssv?"+callback.replace("reward_amount=1","reward_amount=2")).status.value)
             assertEquals(200,client.get("/v2/freemium/ssv?$callback").status.value)

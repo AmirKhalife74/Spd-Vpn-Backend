@@ -13,6 +13,16 @@ class PanelService internal constructor(
     private val heartbeatIntervalSeconds: Int = 60,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    suspend fun vpnFeatures(): VpnFeatureAvailability = store.load().vpnFeatures
+    suspend fun updateVpnFeatures(value: VpnFeatureUpdate): VpnFeatureAvailability {
+        require(value.expectedRevision>=0)
+        return store.update { current ->
+            if(current.vpnFeatures.revision!=value.expectedRevision)
+                throw app.spdvpn.backend.premium.PremiumProblem(409,"FEATURES_CHANGED","Feature configuration changed; reload and retry")
+            current.copy(vpnFeatures=VpnFeatureAvailability(value.freeEnabled,value.freemiumEnabled,current.vpnFeatures.revision+1))
+        }.vpnFeatures
+    }
+
     suspend fun bootstrap(platform: ClientPlatform, currentVersionCode: Int, notificationAudience: String = "FREE", marketingAllowed: Boolean = false): AppBootstrapData {
         if (currentVersionCode <= 0) throw ApiBadRequestException("versionCode must be greater than zero")
         val now = clock()
@@ -48,6 +58,7 @@ class PanelService internal constructor(
         return AppBootstrapData(
             serverTimeEpochMillis = now,
             heartbeatIntervalSeconds = heartbeatIntervalSeconds,
+            vpnFeatures = content.vpnFeatures,
             update = update,
             announcements = listOfNotNull(active),
             recommendation = content.recommendation?.takeIf(ServerRecommendation::enabled),

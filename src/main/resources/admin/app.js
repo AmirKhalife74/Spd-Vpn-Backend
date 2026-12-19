@@ -1,7 +1,7 @@
 "use strict";
 // Reuses the existing same-origin, static Ktor panel structure. Remote text is never HTML.
 const $ = id => document.getElementById(id);
-const titles = {"fm-analytics":"آمار فریمیوم",finance:"درآمد و هزینه","analytics-settings":"تنظیمات آمار",freemium:"فریمیوم / Freemium",notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"داشبورد",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
+const titles = {features:"مدیریت قابلیت‌ها","fm-analytics":"آمار فریمیوم",finance:"درآمد و هزینه","analytics-settings":"تنظیمات آمار",freemium:"فریمیوم / Freemium",notifications:"اعلان‌ها",operations:"آمار عملیاتی",dashboard:"داشبورد",users:"کاربران و اشتراک‌ها",user:"جزئیات حساب",plans:"تنظیم پلن‌ها",free:"سرورهای رایگان",audit:"تاریخچهٔ عملیات",content:"انتشار نسخه و پیام"};
 let csrf = "", generation = 0, detailTimer, toastTimer, currentPage = "dashboard";
 const fa = {format:value=>new Intl.NumberFormat(globalThis.spdUi?.lang==="en"?"en-US":"fa-IR").format(value)};
 function ut(value){return globalThis.spdUi?.translate(value)??value;}
@@ -88,7 +88,7 @@ async function navigate() {
   $("page-title").textContent=ut(titles[page]||titles.dashboard);
   document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("active",a.dataset.page===(page==="user"?"users":page)));
   render([node("div",{className:"loading-skeleton",role:"status",ariaLabel:ut("در حال دریافت داده…")},[node("span"),node("span"),node("span")])],expected);
-  try{await ({"fm-analytics":()=>analyticsDashboard(expected,"freemium"),finance:()=>analyticsDashboard(expected,"finance"),"analytics-settings":()=>analyticsSettings(expected),freemium:()=>freemiumPage(expected),dashboard:()=>dashboard(expected),users:()=>users(expected),user:()=>user(id,expected),plans:()=>plans(expected),free:()=>free(expected),audit:()=>audit(expected),notifications:()=>notifications(expected),operations:()=>operations(expected),content:()=>content(expected)})[page]?.();}
+  try{await ({features:()=>vpnFeaturesPage(expected),"fm-analytics":()=>analyticsDashboard(expected,"freemium"),finance:()=>analyticsDashboard(expected,"finance"),"analytics-settings":()=>analyticsSettings(expected),freemium:()=>freemiumPage(expected),dashboard:()=>dashboard(expected),users:()=>users(expected),user:()=>user(id,expected),plans:()=>plans(expected),free:()=>free(expected),audit:()=>audit(expected),notifications:()=>notifications(expected),operations:()=>operations(expected),content:()=>content(expected)})[page]?.();}
   catch(e){render([text("div",e.message,"error-box"),button(ut("تلاش دوباره"),navigate)],expected);}
 }
 async function dashboard(g) { await analyticsDashboard(g,"overview"); }
@@ -531,7 +531,7 @@ async function freemiumPage(g){
  const lang=fxLanguage,t=fmCopy[lang],settings=await api("freemium/settings"),stats=await api("freemium");
  const language=node("select",{ariaLabel:"Language / زبان",onchange:async e=>{fxLanguage=e.target.value;await freemiumPage(g);}},[node("option",{value:"fa",text:ut("فارسی")}),node("option",{value:"en",text:"English"})]);language.value=lang;
  const limits=[["temporarySeconds",30,180],["temporaryBytes",1000000,50000000],["rewardedSeconds",60,7200],["rewardedBytes",1000000,1000000000],["dailySessions",1,20],["dailyRewards",1,48],["dailyGrantedBytes",1000000,50000000000],["dailyGlobalSessions",1,10000],["maxActiveSessions",1,200],["cleanupAfterMinutes",5,10080]];
- render([node("div",{className:"fx-area stack",dir:lang==="fa"?"rtl":"ltr"},[language,text("h2",t.title),notice(t.note),card(t.settings,[form([
+ render([node("div",{className:"fx-area stack",dir:lang==="fa"?"rtl":"ltr"},[language,text("h2",t.title),notice(t.note),card(t.settings,[notice(uiText("Use Feature management to hide modes and block new admissions without stopping valid sessions. This engine switch retains emergency-stop behavior.","برای پنهان‌کردن حالت و مسدودکردن پذیرش جدید بدون قطع نشست معتبر، از مدیریت قابلیت‌ها استفاده کنید. کلید موتور، رفتار توقف اضطراری را حفظ می‌کند.")),form([
   node("label",{},[node("input",{type:"checkbox",name:"enabled",checked:settings.enabled}),t.enabled]),
   ...limits.map(([key,min,max])=>field(t[key],key,"number",settings[key],{required:true,min,max,step:1})),
   field(t.eligibleServers,"eligibleServers","text",settings.eligibleServers.join(","))],t.save,async data=>{

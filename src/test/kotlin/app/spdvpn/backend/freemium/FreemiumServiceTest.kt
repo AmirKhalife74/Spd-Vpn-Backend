@@ -3,6 +3,8 @@ package app.spdvpn.backend.freemium
 import app.spdvpn.backend.applicationJson
 import app.spdvpn.backend.premium.*
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.Signature
@@ -178,19 +180,52 @@ class FreemiumServiceTest {
         assertNotNull(verifier.verifyOrSetup(sign(real)))
         assertEquals(0,pg.creates)
     }
+    @Test fun availabilityBlocksOnlyAdmissionsAndHonorsAnAlreadyIssuedReward()=runBlocking<Unit> {
+        enable();val existing=service.start(owner,request,"fixture");val offer=service.offer(existing.id,owner)
+        val identity=pg.user!!.username
+        service.featureAvailability={false}
+        assertEquals(503,assertFailsWith<FreemiumProblem>{service.start("another",request.copy(operation="different-operation-001"),"fixture")}.status)
+        assertEquals(503,assertFailsWith<FreemiumProblem>{service.offer(existing.id,owner)}.status)
+        assertEquals(existing.id,service.start(owner,request,"fixture").id)
+        service.reconcile();assertEquals("TEMPORARY",service.status(existing.id,owner).state)
+        assertEquals("active",pg.user!!.status)
+        // Profile authorization reached the provider, not a feature-disabled rejection.
+        pg.issued=listOf(IssuedProfile(PremiumServerSummary("server","ZZ","Fixture","Fixture","VLESS","tcp"),kotlinx.serialization.json.JsonObject(emptyMap())))
+        assertEquals(existing.id,service.profile(existing.id,owner).session.id)
+        service.reward(VerifiedReward("before-disable-reward",offer.customData,now))
+        val rewarded=service.status(existing.id,owner)
+        assertEquals(1,rewarded.rewardCount);assertEquals(identity,pg.user!!.username);assertEquals(1,pg.creates)
+        service.reward(VerifiedReward("before-disable-reward",offer.customData,now));assertEquals(1,service.status(existing.id,owner).rewardCount)
+        now+=1_801_000;service.reconcile();assertEquals("disabled",pg.user!!.status)
+    }
+
+    @Test fun disableDuringProvisioningPreservesOnlyTheAlreadyAdmittedSession()=runBlocking<Unit> {
+        enable();var available=true;service.featureAvailability={available}
+        val entered=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>()
+        pg.beforeCreate={entered.complete(Unit);release.await()}
+        val first=async {service.start(owner,request,"fixture")}
+        entered.await();available=false;release.complete(Unit)
+        val admitted=first.await();assertTrue(admitted.quotaApplied)
+        assertEquals("TEMPORARY",service.status(admitted.id,owner).state)
+        assertEquals(503,assertFailsWith<FreemiumProblem>{service.start("other",request.copy(operation="new-operation-after-disable"),"fixture")}.status)
+        assertEquals(1,pg.creates)
+    }
+
     private class FakePg:PasarGuard {
         override val configured=true
+        var issued=emptyList<IssuedProfile>()
+        var beforeCreate:suspend ()->Unit = {}
         var user:RemoteUser?=null;var creates=0;var fail=false;val deleted=mutableListOf<Long>()
         override suspend fun byId(id:Long)=user?.takeIf{it.id==id}
         override suspend fun byUsername(username:String)=user?.takeIf{it.username==username}
         override suspend fun create(username:String,marker:String,target:SyncTarget):RemoteUser {
-            creates++;return RemoteUser(100,username,"active",target.expiresAtEpochMillis,target.quotaBytes,0,marker).also{user=it}
+            beforeCreate();creates++;return RemoteUser(100,username,"active",target.expiresAtEpochMillis,target.quotaBytes,0,marker).also{user=it}
         }
         override suspend fun update(id:Long,target:SyncTarget):RemoteUser {
             check(!fail);check(id==100L)
             return user!!.copy(status=if(target.disabled)"disabled" else "active",expiresAtEpochMillis=target.expiresAtEpochMillis,quotaBytes=target.quotaBytes).also{user=it}
         }
         override suspend fun delete(id:Long){check(user?.id==id);deleted+=id;user=null}
-        override suspend fun profiles(id:Long)=emptyList<IssuedProfile>()
+        override suspend fun profiles(id:Long)=issued
     }
 }
