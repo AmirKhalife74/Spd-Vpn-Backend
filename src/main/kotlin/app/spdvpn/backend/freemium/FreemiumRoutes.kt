@@ -71,6 +71,9 @@ fun Route.freemiumRoutes(runtime: FreemiumRuntime?, operations: OperationsServic
                 val rt=active()
                 val reward=try {rt.ssv.verifyOrSetup(call.request.queryString())}
                     catch(cancel:kotlinx.coroutines.CancellationException){throw cancel}
+                    catch(error:SsvMalformed){rt.service.operationalEvent("SSV_INVALID")
+                        call.application.environment.log.warn("Freemium SSV verification rejected status=400 code=SSV_INVALID reason={} unverifiedOfferRef={}",error.reason,error.unverifiedOfferRef ?: "absent")
+                        fmFail(400,"SSV_INVALID")}
                     catch(error:Exception){rt.service.operationalEvent("SSV_INVALID")
                         val (status,code)=ssvErrorStatus(error)
                         call.application.environment.log.warn("Freemium SSV verification rejected status={} code={}",status,code)

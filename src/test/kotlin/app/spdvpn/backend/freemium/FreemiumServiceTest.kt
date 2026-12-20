@@ -157,7 +157,7 @@ class FreemiumServiceTest {
         assertEquals("abcdef",verifier.verify(sign(raw)).transaction)
         assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw).replace("reward_amount=1","reward_amount=2"))}
         assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw.replace("ad_unit=123456","ad_unit=999999")))}
-        assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw+"&ad_unit=123456"))}
+        assertFailsWith<SsvMalformed>{verifier.verify(sign(raw+"&ad_unit=123456"))}
         now+=700_000;assertFailsWith<FreemiumProblem>{verifier.verify(sign(raw))}
     }
     @Test fun signedConsoleSetupIsAcknowledgedWithoutBecomingAReward() {
@@ -179,6 +179,26 @@ class FreemiumServiceTest {
         val real=setup.replace("ad_unit=1234567890","ad_unit=8354168432")+"&custom_data="+nonce()
         assertNotNull(verifier.verifyOrSetup(sign(real)))
         assertEquals(0,pg.creates)
+    }
+    @Test fun ssvMalformedReasonsAndEncodedSignedContent() {
+        val pair=KeyPairGenerator.getInstance("EC").apply{initialize(256)}.generateKeyPair()
+        val rotated=KeyPairGenerator.getInstance("EC").apply{initialize(256)}.generateKeyPair()
+        val verifier=AdMobSsv("123456",{when(it){1L->pair.public;2L->rotated.public;else->null}}){now}
+        fun sign(value:String,id:Long=1,privateKey:java.security.PrivateKey=pair.private):String {
+            val s=Signature.getInstance("SHA256withECDSA");s.initSign(privateKey);s.update(value.toByteArray())
+            return "$value&signature=${Base64.getUrlEncoder().withoutPadding().encodeToString(s.sign())}&key_id=$id"
+        }
+        val data=nonce()
+        val base="ad_network=1&ad_unit=123456&custom_data=${data.take(20)}%32${data.drop(21)}&reward_amount=1&reward_item=freemium&timestamp=$now&transaction_id=abcdef"
+        assertEquals(data.replaceRange(20,21,"2"),verifier.verify(sign(base)).customData)
+        assertEquals("abcdef",verifier.verify(sign(base,2,rotated.private)).transaction)
+        val reordered=base.replace("reward_amount=1&reward_item=freemium","reward_item=freemium&reward_amount=1")
+        assertEquals("abcdef",verifier.verify(sign(reordered)).transaction)
+        assertEquals("SIGNATURE_MISSING",assertFailsWith<SsvMalformed>{verifier.verify(base)}.reason)
+        assertEquals("SIGNATURE_ORDER_INVALID",assertFailsWith<SsvMalformed>{verifier.verify(sign(base).replace("&key_id=1","&key_id=1&extra=x"))}.reason)
+        assertEquals("QUERY_DUPLICATE_KEY",assertFailsWith<SsvMalformed>{verifier.verify(sign(base+"&ad_unit=123456"))}.reason)
+        assertEquals("QUERY_ENCODING_INVALID",assertFailsWith<SsvMalformed>{verifier.verify(sign(base.replace("%32","%ZZ")))}.reason)
+        assertEquals("CUSTOM_DATA_INVALID",assertFailsWith<SsvMalformed>{verifier.verify(sign(base.replace("custom_data=${data.take(20)}%32${data.drop(21)}","custom_data=x")))}.reason)
     }
     @Test fun availabilityBlocksOnlyAdmissionsAndHonorsAnAlreadyIssuedReward()=runBlocking<Unit> {
         enable();val existing=service.start(owner,request,"fixture");val offer=service.offer(existing.id,owner)

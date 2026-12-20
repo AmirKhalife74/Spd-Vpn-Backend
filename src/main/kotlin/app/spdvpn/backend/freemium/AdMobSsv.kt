@@ -14,6 +14,9 @@ import java.time.Duration
 import java.util.Base64
 
 internal data class VerifiedReward(val transaction: String, val customData: String, val timestamp: Long)
+internal class SsvMalformed(val reason: String, val unverifiedOfferRef: String? = null): RuntimeException(reason)
+private fun diagnosticOfferRef(value:String?):String? = value?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) }
+    ?.let { java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray(Charsets.UTF_8)).take(6).joinToString("") { byte -> "%02x".format(byte) } }
 /** Verifies the original escaped bytes. Never reconstruct the signed query from decoded parameters. */
 class AdMobSsv(private val unit: String, private val keys: (Long)->PublicKey?, private val now: ()->Long=System::currentTimeMillis) {
     internal fun verify(raw: String): VerifiedReward = reward(validated(raw))
@@ -24,28 +27,31 @@ class AdMobSsv(private val unit: String, private val keys: (Long)->PublicKey?, p
     }
     private fun reward(values:Map<String,String>):VerifiedReward {
         if(values["ad_unit"]=="1234567890" || values["ad_unit"]!=unit)fmFail(403,"SSV_REWARD_MISMATCH")
-        val transaction=values["transaction_id"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) } ?: fmFail(400,"SSV_INVALID")
-        val data=values["custom_data"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) } ?: fmFail(400,"SSV_INVALID")
+        val ref=diagnosticOfferRef(values["custom_data"])
+        val transaction=values["transaction_id"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,128}")) } ?: throw SsvMalformed("TRANSACTION_ID_INVALID",ref)
+        val data=values["custom_data"]?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) } ?: throw SsvMalformed("CUSTOM_DATA_INVALID")
         return VerifiedReward(transaction,data,values.getValue("timestamp").toLong())
     }
     private fun validated(raw:String):Map<String,String> {
-        if(raw.length !in 50..8192)fmFail(400,"SSV_INVALID")
+        if(raw.length !in 50..8192)throw SsvMalformed("QUERY_LENGTH_INVALID")
         val parts=raw.split('&');val values=linkedMapOf<String,String>()
         try { for(part in parts) {
-            val pair=part.split('=',limit=2);require(pair.size==2)
-            val key=URLDecoder.decode(pair[0],Charsets.UTF_8);require(key !in values)
+            val pair=part.split('=',limit=2);if(pair.size!=2)throw SsvMalformed("QUERY_PAIR_INVALID")
+            val key=URLDecoder.decode(pair[0],Charsets.UTF_8);if(key in values)throw SsvMalformed("QUERY_DUPLICATE_KEY")
             values[key]=URLDecoder.decode(pair[1],Charsets.UTF_8)
-        } } catch(_:Exception){fmFail(400,"SSV_INVALID")}
+        } } catch(error:SsvMalformed){throw error}
+          catch(_:IllegalArgumentException){throw SsvMalformed("QUERY_ENCODING_INVALID")}
         val index=raw.indexOf("&signature=")
-        if(index<0 || parts.takeLast(2).map { it.substringBefore('=') }!=listOf("signature","key_id"))fmFail(400,"SSV_INVALID")
-        val signature=values["signature"] ?: fmFail(400,"SSV_INVALID")
+        if(index<0)throw SsvMalformed("SIGNATURE_MISSING")
+        if(parts.takeLast(2).map { it.substringBefore('=') }!=listOf("signature","key_id"))throw SsvMalformed("SIGNATURE_ORDER_INVALID")
+        val signature=values["signature"] ?: throw SsvMalformed("SIGNATURE_MISSING")
         val key=values["key_id"]?.toLongOrNull()?.let(keys) ?: fmFail(503,"SSV_KEY_UNAVAILABLE")
         val valid=runCatching { Signature.getInstance("SHA256withECDSA").run {
             initVerify(key);update(raw.substring(0,index).toByteArray(Charsets.UTF_8));verify(Base64.getUrlDecoder().decode(signature))
         } }.getOrDefault(false)
         if(!valid)fmFail(403,"SSV_SIGNATURE_INVALID")
         if(values["reward_amount"]!="1" || values["reward_item"]!="freemium")fmFail(403,"SSV_REWARD_MISMATCH")
-        val timestamp=values["timestamp"]?.toLongOrNull() ?: fmFail(400,"SSV_INVALID")
+        val timestamp=values["timestamp"]?.toLongOrNull() ?: throw SsvMalformed("TIMESTAMP_INVALID")
         if(timestamp<now()-600_000 || timestamp>now()+60_000)fmFail(403,"SSV_STALE")
         return values
     }
